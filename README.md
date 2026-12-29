@@ -106,7 +106,7 @@ ssh -p 2222 root@YOUR-ROUTER-PUBLIC-IP
 - **ساب‌نت داخلی با شبکه دیگری تداخل دارد:** اسکریپت قبل از نصب، اولین ساب‌نت آزاد `172.x.0.0/24` را خودش انتخاب می‌کند و در خروجی Preflight چاپ می‌شود (`chosen FREE subnet`). اگر می‌خواهی از محدوده دیگری شروع کند، مقدار شروع اسکن (`TryOctet`) را در فایل `.rsc` عوض کن.
 - **نسخه جدید bootstrap روی کانتینر قبلی اعمال نمی‌شود:** import کامل اسکریپت طبق رفتار جدید یک Ubuntu تازه می‌سازد. برای اعمال bootstrap جدید روی یک کانتینر موجود، فقط فایل bootstrap را روی دیسک روتر به‌روزرسانی کنید و همان کانتینر را stop/start کنید:
   ```routeros
-  /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/bootstrap.sh" dst-path=ubuntu-bootstrap/bootstrap.sh check-certificate=no
+  /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/3466d19ecc80eab18e2c9aa8115a7fa0ffe19def/bootstrap.sh" dst-path=ubuntu-bootstrap/bootstrap.sh check-certificate=no
   /container stop ubuntu-panel-1
   /container start ubuntu-panel-1
   ```

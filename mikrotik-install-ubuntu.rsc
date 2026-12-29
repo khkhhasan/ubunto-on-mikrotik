@@ -244,9 +244,11 @@
 :do { /ip dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes } on-error={ :put "    /ip dns set failed (already set ?)" }
 :do { /system ntp client set enabled=yes servers=pool.ntp.org,1.pool.ntp.org } on-error={ :put "    NTP client set failed (optional)." }
 :put "[1/4] Downloading Ubuntu bootstrap script..."
+# نکته: آدرس دانلود bootstrap عمداً لینک ثابتِ یک کامیت است نه شاخه main؛ CDN شاخه main روی بعضی روترها عقب می‌ماند
+# و bootstrap قدیمی (بدون فیکس‌های SSH) می‌آورد (میدانی تأیید شد). بعد از هر تغییر bootstrap، این پین را در کامیت بعدی بالا ببرید.
 :local BootstrapPath ($BootstrapDir . "/bootstrap.sh")
 :do {
-    /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/bootstrap.sh" dst-path=$BootstrapPath check-certificate=no
+    /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/3466d19ecc80eab18e2c9aa8115a7fa0ffe19def/bootstrap.sh" dst-path=$BootstrapPath check-certificate=no
 } on-error={ :error "Failed to download bootstrap.sh - check internet/DNS on the router and try again." }
 
 # ---------- گام ۴) شبکه veth + NAT (داخلی و دسترسی خارجی SSH) ----------
@@ -306,6 +308,7 @@
 :global UhttpContainerName $ContainerName
 :global UhttpVethName $VethName
 :global UhttpInstanceComment $InstanceComment
+:global UhttpEnvListName ("ubuntu-panel-env" . $InstanceNum)
 
 :local EnvsParam "list"
 :do { :local probe1 [:parse "/container/envs/add list=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value=probe"] } on-error={ :set EnvsParam "name" }
@@ -313,13 +316,13 @@
 :do { :local probe2 [:parse "/container/mounts/add list=ubuntu-bootstrap src=probe dst=/bootstrap mode=ro"] } on-error={ :set MountsParam "name" }
 :put ("    container syntax probe: envs=" . $EnvsParam . " mounts=" . $MountsParam)
 
-:local envAddCmd ("/container/envs/add " . $EnvsParam . "=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
+:local envAddCmd ("/container/envs/add " . $EnvsParam . "=" . $UhttpEnvListName . " key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
 :do { [:parse $envAddCmd] } on-error={}
-:local envSetCmd ("/container/envs/set [find " . $EnvsParam . "=ubuntu-panel-env] key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
+:local envSetCmd ("/container/envs/set [find " . $EnvsParam . "=" . $UhttpEnvListName . "] key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
 :do { [:parse $envSetCmd] } on-error={}
-:local envFindCmd ("/container/envs/find " . $EnvsParam . "=ubuntu-panel-env")
-:if ([:len [:parse $envFindCmd]] = 0) do={ :error "envs entry ubuntu-panel-env could not be created; check /container envs print and your RouterOS version syntax" }
-:put "    container envs entry ubuntu-panel-env ready"
+:local envFindCmd ("/container/envs/find " . $EnvsParam . "=" . $UhttpEnvListName)
+:if ([:len [:parse $envFindCmd]] = 0) do={ :error ("envs entry " . $UhttpEnvListName . " could not be created; check /container envs print and your RouterOS version syntax") }
+:put ("    container envs entry " . $UhttpEnvListName . " ready")
 
 :local mountAddCmd ("/container/mounts/add " . $MountsParam . "=ubuntu-bootstrap src=$UhttpBootstrapSrc dst=/bootstrap mode=ro")
 :do { [:parse $mountAddCmd] } on-error={}
@@ -336,7 +339,7 @@
 :put ("    container add params: " . $ContEnvParam . "=... " . $ContMountParam . "=...")
 
 :if ([:len [/container find name=$ContainerName]] = 0) do={
-    :local contCmd ("/container/add name=" . $UhttpContainerName . " remote-image=" . $UhttpImage . " interface=" . $UhttpVethName . " root-dir=\"$UhttpRootDir\" " . $ContEnvParam . "=ubuntu-panel-env " . $ContMountParam . "=ubuntu-bootstrap logging=yes start-on-boot=yes cmd=\"/bin/bash /bootstrap/bootstrap.sh\" comment=\"$UhttpInstanceComment\"")
+    :local contCmd ("/container/add name=" . $UhttpContainerName . " remote-image=" . $UhttpImage . " interface=" . $UhttpVethName . " root-dir=\"$UhttpRootDir\" " . $ContEnvParam . "=" . $UhttpEnvListName . " " . $ContMountParam . "=ubuntu-bootstrap logging=yes start-on-boot=yes cmd=\"/bin/bash /bootstrap/bootstrap.sh\" comment=\"$UhttpInstanceComment\"")
     :do { [:parse $contCmd] } on-error={ :error "failed to add container; check /log print for details" }
     :local tries 0
     # نکته نسخه‌ها: از RouterOS 7.20 پراپرتی status حذف شده و get ... status خطای value-name می‌دهد؛
@@ -405,8 +408,8 @@
     }
 :put "================================================================"
 :put "DONE. Container is starting; watch its bootstrap log:"
-:put "    /log print follow"
-:put "  (search for UBUNTU-BOOTSTRAP; for the AUTO root password search UBUNTU-SSH)"
+:put "    /log print where message~\"UBUNTU-BOOTSTRAP\""
+:put "  (wait for 'sshd started'; for an AUTO password search UBUNTU-SSH in the same output)"
 :put ("External SSH:  ssh -p " . $SshExternalPort . " root@<YOUR-ROUTER-PUBLIC-IP>")
 :put ("Management:    /container print   |   /container stop|start " . $ContainerName)
 :put "Ubuntu only: the VPN bot panel is NOT installed automatically."
