@@ -174,8 +174,15 @@
 
 # چک دیسک: اگر دیسک خواسته‌شده پیدا نشد، به فایل‌سیستم ریشه روتر برمی‌گردیم (با هشدار):
 :if ($DiskName != "") do={
-    :if ([:len [/disk find name=$DiskName]] = 0) do={
-        :put ("    WARNING: disk '" . $DiskName . "' not found in /disk/print; falling back to router root filesystem. Check /disk/print and DiskName in the script if you meant an external disk.")
+    :local DiskFound 0
+    :do {
+        :foreach di in=[/disk find] do={
+            :do { :if ([/disk get $di name] = $DiskName) do={ :set DiskFound 1 } } on-error={}
+        }
+    } on-error={ :set DiskFound -1 }
+    :if ($DiskFound != 1) do={
+        :if ($DiskFound = 0) do={ :put ("    WARNING: disk '" . $DiskName . "' not found in /disk/print; falling back to router root filesystem. Check /disk/print and DiskName in the script if you meant an external disk.") }
+        :if ($DiskFound = -1) do={ :put "    WARNING: /disk check failed; falling back to router root filesystem." }
         :set DiskName ""
         :set DiskPrefix ""
         :set RootDir "ubuntu-panel"
