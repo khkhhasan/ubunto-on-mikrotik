@@ -111,8 +111,10 @@
 :local NameTaken 1
 :while ($NameTaken = 1) do={
     :set NameTaken 0
-    :if ([:len [/container find name=("ubuntu-panel" . $InstanceNum)]] > 0) do={ :set NameTaken 1 }
-    :if ([:len [/interface veth find name=("veth-ubuntu" . $InstanceNum)]] > 0) do={ :set NameTaken 1 }
+    :local CandName ("ubuntu-panel" . $InstanceNum)
+    :local CandVeth ("veth-ubuntu" . $InstanceNum)
+    :if ([:len [/container find name=$CandName]] > 0) do={ :set NameTaken 1 }
+    :if ([:len [/interface veth find name=$CandVeth]] > 0) do={ :set NameTaken 1 }
     :if ($NameTaken = 1) do={ :set InstanceNum ($InstanceNum + 1) }
 }
 :local ContainerName ("ubuntu-panel" . $InstanceNum)
@@ -125,10 +127,11 @@
 :while (($ChosenSubnet = "") and ($TryOctet <= 80)) do={
     :local Cand ("172." . $TryOctet . ".0")
     :local Busy 0
-    :if ([:len [/ip address find address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-    :if ([:len [/interface veth find address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-    :if ([:len [/ip pool find ranges~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-    :if ([:len [/ip route find dst-address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
+    :local Pat ("^" . $Cand . ".")
+    :if ([:len [/ip address find address~$Pat]] > 0) do={ :set Busy 1 }
+    :if ([:len [/interface veth find address~$Pat]] > 0) do={ :set Busy 1 }
+    :if ([:len [/ip pool find ranges~$Pat]] > 0) do={ :set Busy 1 }
+    :if ([:len [/ip route find dst-address~$Pat]] > 0) do={ :set Busy 1 }
     :if ($Busy = 0) do={
         :set ChosenSubnet $Cand
     } else={
@@ -141,6 +144,15 @@
 :set UbuntuAddr ($ChosenSubnet . ".2")
 :set GatewayAddr ($ChosenSubnet . ".1")
 :put ("    chosen FREE subnet: " . $ChosenSubnet . ".0/24 (Ubuntu: " . $UbuntuAddr . ", gateway: " . $GatewayAddr . ")")
+:local UbuntuAddrCidr ($UbuntuAddr . "/24")
+:local GatewayAddrCidr ($GatewayAddr . "/24")
+:local Subnet24 ($ContainerSubnet . ".0/24")
+:local GwComment ("ubuntu" . $InstanceNum . "-gw")
+:local OutComment ("ubuntu" . $InstanceNum . "-out")
+:local SshComment ("ubuntu" . $InstanceNum . "-ssh")
+:local FwdComment ("ubuntu" . $InstanceNum . "-ssh-fwd")
+:local FwdBackComment ("ubuntu" . $InstanceNum . "-ssh-fwd-back")
+:local InstanceComment ("Ubuntu container #" . $InstanceNum)
 
 # چک دیسک: اگر دیسک خواسته‌شده پیدا نشد، به فایل‌سیستم ریشه روتر برمی‌گردیم (با هشدار):
 :if ($DiskName != "") do={
@@ -165,20 +177,21 @@
 :do { /ip dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes } on-error={ :put "    /ip dns set failed (already set ?)" }
 :do { /system ntp client set enabled=yes servers=pool.ntp.org,1.pool.ntp.org } on-error={ :put "    NTP client set failed (optional)." }
 :put "[3/6] Downloading Ubuntu bootstrap script..."
+:local BootstrapPath ($BootstrapDir . "/bootstrap.sh")
 :do {
-    /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/bootstrap.sh" dst-path=($BootstrapDir . "/bootstrap.sh") check-certificate=no
+    /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/bootstrap.sh" dst-path=$BootstrapPath check-certificate=no
 } on-error={ :error "Failed to download bootstrap.sh - check internet/DNS on the router and try again." }
 
 # ---------- گام ۴) شبکه veth + NAT (داخلی و دسترسی خارجی SSH) ----------
 :put "[4/6] Creating veth, gateway address and NAT rules..."
 :if ([:len [/interface veth find name=$VethName]] = 0) do={
-    /interface veth add name=$VethName address=($UbuntuAddr . "/24") gateway=$GatewayAddr comment=("Ubuntu container #" . $InstanceNum)
+    /interface veth add name=$VethName address=$UbuntuAddrCidr gateway=$GatewayAddr comment="$InstanceComment"
 }
 :if ([:len [/ip address find interface=$VethName]] = 0) do={
-    /ip address add address=($GatewayAddr . "/24") interface=$VethName comment=("ubuntu" . $InstanceNum . "-gw")
+    /ip address add address=$GatewayAddrCidr interface=$VethName comment="$GwComment"
 }
-:if ([:len [/ip firewall nat find comment=("ubuntu" . $InstanceNum . "-out")]] = 0) do={
-    /ip firewall nat add chain=srcnat action=masquerade src-address=($ContainerSubnet . ".0/24") comment=("ubuntu" . $InstanceNum . "-out")
+:if ([:len [/ip firewall nat find comment="$OutComment"]] = 0) do={
+    /ip firewall nat add chain=srcnat action=masquerade src-address=$Subnet24 comment="$OutComment"
 }
 :local WanInterface "ether1"
 :do {
@@ -194,14 +207,14 @@
     :set portTries ($portTries + 1)
 }
 :if ($portTries > 0) do={ :put ("    chosen free external SSH port: " . $SshExternalPort) }
-:if ([:len [/ip firewall nat find comment=("ubuntu" . $InstanceNum . "-ssh")]] = 0) do={
-    /ip firewall nat add chain=dstnat in-interface=$WanInterface dst-port=$SshExternalPort protocol=tcp action=dst-nat to-addresses=$UbuntuAddr to-ports=22 comment=("ubuntu" . $InstanceNum . "-ssh")
+:if ([:len [/ip firewall nat find comment="$SshComment"]] = 0) do={
+    /ip firewall nat add chain=dstnat in-interface=$WanInterface dst-port=$SshExternalPort protocol=tcp action=dst-nat to-addresses=$UbuntuAddr to-ports=22 comment="$SshComment"
 }
-:if ([:len [/ip firewall filter find comment=("ubuntu" . $InstanceNum . "-ssh-fwd")]] = 0) do={
-    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment=("ubuntu" . $InstanceNum . "-ssh-fwd")
+:if ([:len [/ip firewall filter find comment="$FwdComment"]] = 0) do={
+    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment="$FwdComment"
 }
-:if ([:len [/ip firewall filter find comment=("ubuntu" . $InstanceNum . "-ssh-fwd-back")]] = 0) do={
-    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment=("ubuntu" . $InstanceNum . "-ssh-fwd-back")
+:if ([:len [/ip firewall filter find comment="$FwdBackComment"]] = 0) do={
+    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment="$FwdBackComment"
 }
 
 # ---------- گام ۵) ساخت کانتینر Ubuntu ----------
@@ -218,7 +231,7 @@
 }
 
 :if ([:len [/container find name=$ContainerName]] = 0) do={
-    /container add name=$ContainerName remote-image=$UbuntuImage interface=$VethName root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment=("Ubuntu container #" . $InstanceNum)
+    /container add name=$ContainerName remote-image=$UbuntuImage interface=$VethName root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment="$InstanceComment"
     :local tries 0
     :local cstatus [/container print get [find name=$ContainerName] status]
     :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
@@ -236,7 +249,11 @@
 # ---------- گام ۶) استارت کانتینر ----------
 :put "[6/6] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
 :local cstatus2 [/container print get [find name=$ContainerName] status]
-:if ([:len $cstatus2] < 7 || [:pick $cstatus2 0 7] != "running") do={
+:local IsRunning 0
+:if ([:len $cstatus2] >= 7) do={
+    :if ([:pick $cstatus2 0 7] = "running") do={ :set IsRunning 1 }
+}
+:if ($IsRunning = 0) do={
     /container start [find name=$ContainerName]
 }
 :put "================================================================"
