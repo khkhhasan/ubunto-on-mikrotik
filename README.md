@@ -1,4 +1,4 @@
-<div dir="rtl" align="right">
+<div dir="rtl">
 
 # 🐧 Ubuntu روی MikroTik (با Container) — فقط Ubuntu
 
@@ -34,17 +34,25 @@
 
 این خط فقط فایل اسکریپت را از گیت‌هاب روی روتر ذخیره می‌کند (با نام `install-ubuntu.rsc`) و هنوز چیزی را اجرا نمی‌کند:
 
+<div dir="ltr">
+
 ```routeros
 /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/mikrotik-install-ubuntu.rsc" dst-path=install-ubuntu.rsc check-certificate=no
 ```
+
+</div>
 
 **گام ۲ — اجرای اسکریپت (این خط را جدا، بعد از گام ۱ بزنید):**
 
 این خط همان فایلی را که در گام ۱ دانلود شد اجرا می‌کند و نصب از اینجا شروع می‌شود:
 
+<div dir="ltr">
+
 ```routeros
 /import file-name=install-ubuntu.rsc
 ```
+
+</div>
 
 > ⚠️ لینک را دقیقاً همین‌طور خام (plain text) کپی کنید؛ دور لینک براکت `[ ]`، پرانتز `( )` یا هر فرمت لینک دیگری نگذارید، وگرنه `/tool fetch` خطا می‌دهد. برای کپی مطمئن، از دکمه کپی بالای بلاک کد در گیت‌هاب استفاده کنید تا متن خام (بدون براکت) بیاید.
 >
@@ -61,9 +69,13 @@
 | `UbuntuRootPassword` | ‏`"AUTO"` هنگام نصب رمز را از شما می‌پرسد (Enter خالی = رمز قوی تصادفی و چاپ در لاگ)؛ یا رمز دلخواه خودتان را همین‌جا بگذارید تا بدون پرسش اجرا شود |
 | `UbuntuImage` | ایمیج کانتینر (پیش‌فرض `ubuntu:24.04`) |
 
+<div dir="ltr">
+
 ```routeros
 /import file-name=mikrotik-install-ubuntu.rsc
 ```
+
+</div>
 
 ## جریان اجرا
 
@@ -73,20 +85,30 @@
 
 ## بعد از اتمام: ورود به Ubuntu
 
+<div dir="ltr">
+
 ```routeros
 /container print          ← وضعیت کانتینر (باید running باشد)
 /log print where message~"UBUNTU-BOOTSTRAP"   ← فقط خط‌های بوت‌استرپ (دنبال UBUNTU-SSH و sshd started بگردید)
 ```
 
+</div>
+
 ورود SSH از خارج (پورت و آی‌پی عمومی روترتان):
+
+<div dir="ltr">
 
 ```bash
 ssh -p 2222 root@YOUR-ROUTER-PUBLIC-IP
 ```
 
+</div>
+
 اگر رمز را روی `AUTO` گذاشته باشید، رمز root یک‌بار در لاگ روتر چاپ شده (دنبال `UBUNTU-SSH` بگردید) و داخل خود Ubuntu هم در فایل `/root/.ubuntu-root-password` ذخیره است.
 
 ## مدیریت کانتینر
+
+<div dir="ltr">
 
 ```routeros
 /container print                  ← وضعیت
@@ -94,6 +116,8 @@ ssh -p 2222 root@YOUR-ROUTER-PUBLIC-IP
 /container start ubuntu-panel-1     ← شروع (bootstrap دوباره اجرا می‌شود؛ سریع و idempotent است)
 /container set ubuntu-panel-1 start-on-boot=yes
 ```
+
+</div>
 
 > ⚠️ `/container repull` پوشه root-dir کانتینر را از نو می‌سازد و اطلاعات داخل Ubuntu پاک می‌شود؛ برای نو شدن Ubuntu از روش دیگری استفاده کنید، نه repull.
 
