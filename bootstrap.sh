@@ -115,6 +115,9 @@ PermitRootLogin yes
 PasswordAuthentication yes
 PubkeyAuthentication yes
 Port 22
+UsePAM no
+AddressFamily inet
+ListenAddress 0.0.0.0
 EOF
     # اگر Include در sshd_config نباشد، تنظیمات را مستقیم به فایل اصلی هم اضافه می‌کنیم
     grep -q '^Include /etc/ssh/sshd_config.d' /etc/ssh/sshd_config 2>/dev/null \
@@ -146,21 +149,49 @@ fi
 
 # استارت سرویس‌های سروری بدون systemd: sshd و cron
 mkdir -p /run/sshd
+chmod 755 /run/sshd 2>/dev/null || true
+if [ ! -x /usr/sbin/sshd ]; then
+    log "sshd binary missing -> installing openssh-server..."
+    apt-get install -y -qq --no-install-recommends openssh-server >>/tmp/bootstrap-apt.log 2>&1 || log "WARNING: openssh-server install failed; see /tmp/bootstrap-apt.log"
+fi
 ssh-keygen -A >/dev/null 2>&1 || true
-if pgrep -x sshd >/dev/null 2>&1; then
+id -u sshd >/dev/null 2>&1 || useradd -r -M -d /run/sshd -s /usr/sbin/nologin sshd 2>/dev/null || true
+sshd_running() { pgrep -x sshd >/dev/null 2>&1 || pidof sshd >/dev/null 2>&1; }
+: >/tmp/sshd-start.log
+if sshd_running; then
     log "sshd already running"
 else
-    service ssh start >/dev/null 2>&1 || true
+    if /usr/sbin/sshd -t 2>>/tmp/sshd-start.log; then
+        log "sshd config test OK"
+    else
+        log "WARNING: sshd config test failed (details below)"
+    fi
+    service ssh start >>/tmp/sshd-start.log 2>&1 || true
     sleep 1
-    if ! pgrep -x sshd >/dev/null 2>&1; then
-        /usr/sbin/sshd 2>>/tmp/sshd-start.log || true
+    if ! sshd_running; then
+        /etc/init.d/ssh start >>/tmp/sshd-start.log 2>&1 || true
         sleep 1
     fi
-    if pgrep -x sshd >/dev/null 2>&1; then
+    if ! sshd_running; then
+        /usr/sbin/sshd -E /tmp/sshd-start.log 2>>/tmp/sshd-start.log || true
+        sleep 1
+    fi
+    if sshd_running; then
         log "sshd started (port 22, root login enabled)"
     else
-        log "WARNING: sshd did not start; config test: $(/usr/sbin/sshd -t 2>&1 | head -3)"
-        [ -s /tmp/sshd-start.log ] && log "sshd start errors: $(cat /tmp/sshd-start.log)"
+        log "WARNING: sshd did not start; trying dropbear as SSH fallback..."
+        if apt-get install -y -qq --no-install-recommends dropbear-bin >>/tmp/bootstrap-apt.log 2>&1 && [ -x /usr/sbin/dropbear ]; then
+            /usr/sbin/dropbear -p 22 -R >>/tmp/sshd-start.log 2>&1 || true
+            sleep 1
+            if pgrep -x dropbear >/dev/null 2>&1 || pidof dropbear >/dev/null 2>&1; then
+                log "dropbear SSH fallback started (port 22, root login enabled)"
+            else
+                log "WARNING: dropbear fallback also failed"
+            fi
+        else
+            log "WARNING: dropbear-bin install failed; see /tmp/bootstrap-apt.log"
+        fi
+        [ -s /tmp/sshd-start.log ] && log "ssh start errors: $(tail -n 20 /tmp/sshd-start.log)"
     fi
 fi
 if [ -x /usr/sbin/cron ]; then
