@@ -74,8 +74,9 @@
     # check-for-updates در ترمینال پیجر ([Q quit|D dump|C-z pause]) می‌آورد و apply-changes پرامپت y می‌دهد؛
     # در Scheduler هر دو غیرتعاملی‌اند و خودکار رد می‌شوند — کاربر هیچ کلیدی نمی‌زند.
     :put "    Scheduling check+enable+apply via scheduler (non-interactive: no y/N prompt, no pager pause)..."
+    # start-time پیش‌فرضِ Scheduler «زمان افزودن» است و interval=0s اجرای یک‌باره یعنی؛ پس بدون start-time همین حالا اجرا می‌شود (مقدار start-now در روتر وجود ندارد).
     :do { /system scheduler remove [find name="ubunto-apply-pkg"] } on-error={}
-    :do { /system scheduler add name="ubunto-apply-pkg" start-time=start-now interval=0s on-event=":log info \"ubunto-pkg: checking updates\"; /system/package/update/check-for-updates; :log info \"ubunto-pkg: enabling container\"; /system/package/enable container; :log info \"ubunto-pkg: applying changes and rebooting\"; /system/package/apply-changes" } on-error={ :error "failed to schedule package install; install the container .npk manually (see README), then re-run this script." }
+    :do { /system scheduler add name="ubunto-apply-pkg" interval=0s on-event=":log info \"ubunto-pkg: checking updates\"; /system/package/update/check-for-updates; :log info \"ubunto-pkg: enabling container\"; /system/package/enable container; :log info \"ubunto-pkg: applying changes and rebooting\"; /system/package/apply-changes" } on-error={ :error ("failed to schedule package install: " . $error . " ; install the container .npk manually (see README), then re-run this script.") }
     :put "[1/6] Router will download the container package and reboot automatically. After reboot, re-run: /import file-name=install-ubuntu.rsc"
 } else={
 
