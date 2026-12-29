@@ -70,11 +70,12 @@
 # ---------- گام ۱) پکیج container ----------
 :if ([:len [/system/package/find name="container" disabled=no]] = 0) do={
     :put "[1/6] Container package NOT installed -> installing it now (needs internet)..."
-    :do { /system/package/update/check-for-updates } on-error={ :put "    check-for-updates failed; if enable also fails, install the container .npk manually (see README)." }
-    :do { /system/package/enable container } on-error={ :put "    enable failed; install the container .npk manually (see README), then re-run this script." }
-    :put "    Scheduling automatic apply+reboot via scheduler (apply-changes asks for confirmation only in interactive sessions; scheduler is non-interactive, so no y needed)..."
+    # کل زنجیرهٔ check-for-updates + enable + apply-changes داخل Scheduler اجرا می‌شود، نه در نشست تعاملی:
+    # check-for-updates در ترمینال پیجر ([Q quit|D dump|C-z pause]) می‌آورد و apply-changes پرامپت y می‌دهد؛
+    # در Scheduler هر دو غیرتعاملی‌اند و خودکار رد می‌شوند — کاربر هیچ کلیدی نمی‌زند.
+    :put "    Scheduling check+enable+apply via scheduler (non-interactive: no y/N prompt, no pager pause)..."
     :do { /system scheduler remove [find name="ubunto-apply-pkg"] } on-error={}
-    :do { /system scheduler add name="ubunto-apply-pkg" start-time=start-now interval=0s on-event="/system package apply-changes" } on-error={ :error "failed to schedule package apply; install the container .npk manually (see README), then re-run this script." }
+    :do { /system scheduler add name="ubunto-apply-pkg" start-time=start-now interval=0s on-event=":log info \"ubunto-pkg: checking updates\"; /system/package/update/check-for-updates; :log info \"ubunto-pkg: enabling container\"; /system/package/enable container; :log info \"ubunto-pkg: applying changes and rebooting\"; /system/package/apply-changes" } on-error={ :error "failed to schedule package install; install the container .npk manually (see README), then re-run this script." }
     :put "[1/6] Router will download the container package and reboot automatically. After reboot, re-run: /import file-name=install-ubuntu.rsc"
 } else={
 
