@@ -277,28 +277,33 @@
     :local contCmd ("/container/add name=" . $UhttpContainerName . " remote-image=" . $UhttpImage . " interface=" . $UhttpVethName . " root-dir=\"$UhttpRootDir\" " . $ContEnvParam . "=ubuntu-panel-env " . $ContMountParam . "=ubuntu-bootstrap logging=yes start-on-boot=yes cmd=\"/bin/bash /bootstrap/bootstrap.sh\" comment=\"$UhttpInstanceComment\"")
     :do { [:parse $contCmd] } on-error={ :error "failed to add container; check /log print for details" }
     :local tries 0
-    :local cstatus [/container print get [find name=$ContainerName] status]
+    :local cstatus ""
+    :local cfind [/container find name=$ContainerName]
+    :if ([:len $cfind] > 0) do={ :set cstatus [/container get [:pick $cfind 0] status] }
     :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
         :set tries ($tries + 1)
         :delay 10s
-        :set cstatus [/container print get [find name=$ContainerName] status]
+        :set cfind [/container find name=$ContainerName]
+        :if ([:len $cfind] > 0) do={ :set cstatus [/container get [:pick $cfind 0] status] }
         :if (($tries % 6) = 0) do={ :put ("    extracting image... (" . $tries . " x 10s)") }
     }
     :put ("    image status: " . $cstatus)
 } else={
     :put ("    container " . $ContainerName . " already exists; reusing it.")
-    /container set [find name=$ContainerName] start-on-boot=yes logging=yes
+    /container set $ContainerName start-on-boot=yes logging=yes
 }
 
 # ---------- گام ۶) استارت کانتینر ----------
 :put "[6/6] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
-:local cstatus2 [/container print get [find name=$ContainerName] status]
+:local cstatus2 ""
+:local cfind2 [/container find name=$ContainerName]
+:if ([:len $cfind2] > 0) do={ :set cstatus2 [/container get [:pick $cfind2 0] status] }
 :local IsRunning 0
 :if ([:len $cstatus2] >= 7) do={
     :if ([:pick $cstatus2 0 7] = "running") do={ :set IsRunning 1 }
 }
 :if ($IsRunning = 0) do={
-    /container start [find name=$ContainerName]
+    /container start $ContainerName
 }
 :put "================================================================"
 :put "DONE. Container is starting; watch its bootstrap log:"
