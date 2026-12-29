@@ -69,7 +69,7 @@
 
 # ترتیب مراحل مهم است: تا وقتی container در device-mode خاموش است، نصب پکیج container هنگام بوت نادیده گرفته می‌شود؛ پس اول device-mode، بعد پکیج.
 # ---------- گام ۱) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
-:local ContainerMode [/system/device-mode/print get container]
+:local ContainerMode [/system/device-mode/get container]
 :if ($ContainerMode != "yes") do={
     /system/device-mode/update container=yes
     :put "================================================================"
@@ -118,7 +118,7 @@
 :put "PREFLIGHT CHECK (before installing anything):"
 :put ("    containers found: " . [:len [/container find]])
 :foreach ci in=[/container find] do={
-    :put ("    - container " . [/container print get $ci name] . " interface=" . [/container print get $ci interface] . " status=" . [/container print get $ci status])
+    :put ("    - container " . [/container get $ci name] . " interface=" . [/container get $ci interface] . " status=" . [/container get $ci status])
 }
 :put ("    veth interfaces found: " . [:len [/interface veth find]])
 :foreach vi in=[/interface veth find] do={
