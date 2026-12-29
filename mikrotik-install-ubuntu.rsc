@@ -218,6 +218,7 @@
 :if ([:len [/ip firewall nat find comment="$OutComment"]] = 0) do={
     /ip firewall nat add chain=srcnat action=masquerade src-address=$Subnet24 comment="$OutComment"
 }
+:do { /ip firewall nat set [find comment="$OutComment"] src-address=$Subnet24 } on-error={}
 :local WanInterface "ether1"
 :do {
     :set WanInterface [/ip route get [find dst-address=0.0.0.0/0 active=yes] interface]
@@ -235,12 +236,15 @@
 :if ([:len [/ip firewall nat find comment="$SshComment"]] = 0) do={
     /ip firewall nat add chain=dstnat in-interface=$WanInterface dst-port=$SshExternalPort protocol=tcp action=dst-nat to-addresses=$UbuntuAddr to-ports=22 comment="$SshComment"
 }
+:do { /ip firewall nat set [find comment="$SshComment"] in-interface=$WanInterface dst-port=$SshExternalPort to-addresses=$UbuntuAddr } on-error={}
 :if ([:len [/ip firewall filter find comment="$FwdComment"]] = 0) do={
     /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment="$FwdComment"
 }
+:do { /ip firewall filter set [find comment="$FwdComment"] dst-address=$UbuntuAddr } on-error={}
 :if ([:len [/ip firewall filter find comment="$FwdBackComment"]] = 0) do={
     /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment="$FwdBackComment"
 }
+:do { /ip firewall filter set [find comment="$FwdBackComment"] src-address=$UbuntuAddr } on-error={}
 
 # ---------- گام ۵) ساخت کانتینر Ubuntu ----------
 :put "[3/4] Preparing container definition (image pull may take several minutes)..."

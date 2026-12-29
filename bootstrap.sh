@@ -145,14 +145,22 @@ if [ -n "$ROOTPW" ]; then
 fi
 
 # استارت سرویس‌های سروری بدون systemd: sshd و cron
+mkdir -p /run/sshd
+ssh-keygen -A >/dev/null 2>&1 || true
 if pgrep -x sshd >/dev/null 2>&1; then
     log "sshd already running"
 else
-    service ssh start >/dev/null 2>&1 || /usr/sbin/sshd || true
+    service ssh start >/dev/null 2>&1 || true
+    sleep 1
+    if ! pgrep -x sshd >/dev/null 2>&1; then
+        /usr/sbin/sshd 2>>/tmp/sshd-start.log || true
+        sleep 1
+    fi
     if pgrep -x sshd >/dev/null 2>&1; then
         log "sshd started (port 22, root login enabled)"
     else
-        log "WARNING: sshd did not start; try manually: /usr/sbin/sshd"
+        log "WARNING: sshd did not start; config test: $(/usr/sbin/sshd -t 2>&1 | head -3)"
+        [ -s /tmp/sshd-start.log ] && log "sshd start errors: $(cat /tmp/sshd-start.log)"
     fi
 fi
 if [ -x /usr/sbin/cron ]; then
