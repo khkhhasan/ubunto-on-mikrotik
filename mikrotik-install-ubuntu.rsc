@@ -17,9 +17,9 @@
 #      و بعد از بالا آمدن، اسکریپت را دوباره import کنید.
 #
 #  قبل از هر نصب، بررسی اولیه (preflight) انجام می‌شود:
-#    - کانتینرها و vethهای موجود چاپ می‌شوند؛ اگر ubuntu-panel قبلی (همین
-#      اسکریپت) باشد همان reuse می‌شود و دوباره ساخته نمی‌شود؛ کانتینرهای
-#      دیگر دست‌نخورده می‌مانند.
+#    - کانتینرها و vethهای موجود چاپ می‌شوند؛ هر اجرا یک Ubuntu شماره‌دارِ
+#      تازه (ubuntu-panel-1، ‎-2، ...) می‌سازد و نمونه‌های قبلی هرگز reuse
+#      یا بازنویسی نمی‌شوند؛ بقیه کانتینرها هم دست‌نخورده می‌مانند.
 #    - برای شبکه داخلی، اولین ساب‌نت خالی 172.x.0.0/24 انتخاب می‌شود تا با
 #      شبکه‌ها/کانتینرهای دیگر تداخل IP نداشته باشد.
 #    - اگر پورت SSH خارجی قبلاً با قانون NAT دیگری گرفته شده باشد، پورت
@@ -59,7 +59,7 @@
 :put ("RouterOS:        " . [/system resource get version])
 :put ("Architecture:    " . [/system resource get architecture-name])
 :put ("Disk:            " . $DiskName)
-:put ("Container IP:    " . $UbuntuAddr)
+:put ("Preferred subnet:" . " " . $ContainerSubnet . ".0/24 (auto-adjusts to first FREE subnet)")
 :put ("External SSH:    port " . $SshExternalPort . " -> Ubuntu port 22")
 :put "================================================================"
 
@@ -97,65 +97,47 @@
 :foreach vi in=[/interface veth find] do={
     :put ("    - veth " . [/interface veth get $vi name] . " address=" . [/interface veth get $vi address])
 }
-# اگر نصب قبلی همین اسکریپت هست (ubuntu-panel یا veth-ubuntu)، ساب‌نت خودش را reuse کن:
-:local OwnVethName ""
-:if ([:len [/container find name=ubuntu-panel]] > 0) do={
-    :set OwnVethName [/container print get [find name=ubuntu-panel] interface]
+# چند Ubuntu روی یک MikroTik: هر اجرا یک نمونه شماره‌دارِ تازه می‌سازد
+# (ubuntu-panel-1، ubuntu-panel-2، ...) و نمونه‌های قبلی هرگز reuse یا بازنویسی نمی‌شوند؛
+# نمونه قدیمی بدون شماره (ubuntu-panel / veth-ubuntu) هم جای شمارهٔ ۱ حساب می‌شود:
+:local InstanceNum 1
+:if (([:len [/container find name=ubuntu-panel]] > 0) or ([:len [/interface veth find name=veth-ubuntu]] > 0)) do={
+    :set InstanceNum 2
 }
-:if (($OwnVethName = "") and ([:len [/interface veth find name=veth-ubuntu]] > 0)) do={
-    :set OwnVethName "veth-ubuntu"
+:local NameTaken 1
+:while ($NameTaken = 1) do={
+    :set NameTaken 0
+    :if ([:len [/container find name=("ubuntu-panel" . $InstanceNum)]] > 0) do={ :set NameTaken 1 }
+    :if ([:len [/interface veth find name=("veth-ubuntu" . $InstanceNum)]] > 0) do={ :set NameTaken 1 }
+    :if ($NameTaken = 1) do={ :set InstanceNum ($InstanceNum + 1) }
 }
-:local OwnSubnetFound 0
-:if ($OwnVethName != "") do={
-    :local OwnAddr [/interface veth get $OwnVethName address]
-    :if ([:len $OwnAddr] > 5) do={
-        :local SlashPos [:find $OwnAddr "/"]
-        :local OwnIP $OwnAddr
-        :if ($SlashPos > 0) do={ :set OwnIP [:pick $OwnAddr 0 $SlashPos] }
-        :local i0 0
-        :local lastDot 0
-        :while ($i0 < [:len $OwnIP]) do={
-            :if ([:pick $OwnIP $i0 ($i0 + 1)] = ".") do={ :set lastDot $i0 }
-            :set i0 ($i0 + 1)
-        }
-        :if ($lastDot > 0) do={
-            :local OwnNet [:pick $OwnIP 0 $lastDot]
-            :set ContainerSubnet $OwnNet
-            :set UbuntuAddr $OwnIP
-            :set GatewayAddr ($OwnNet . ".1")
-            :set OwnSubnetFound 1
-            :put ("    existing ubuntu-panel/veth found (" . $OwnVethName . " -> " . $OwnIP . "); reusing its subnet " . $OwnNet . ".0/24, nothing duplicated")
-        }
+:local ContainerName ("ubuntu-panel" . $InstanceNum)
+:local VethName ("veth-ubuntu" . $InstanceNum)
+:put ("    new instance: container=" . $ContainerName . " veth=" . $VethName . " (existing containers are left untouched)")
+# انتخاب اولین ساب‌نت آزاد؛ نمونه‌های قبلی ساب‌نت‌های قبلی را اشغال کرده‌اند و خودکار رد می‌شوند:
+:put "    scanning for a FREE 172.x.0.0/24 subnet (checking /ip address, veth, ip pool, routes)..."
+:local ChosenSubnet ""
+:local TryOctet 28
+:while (($ChosenSubnet = "") and ($TryOctet <= 80)) do={
+    :local Cand ("172." . $TryOctet . ".0")
+    :local Busy 0
+    :if ([:len [/ip address find address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
+    :if ([:len [/interface veth find address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
+    :if ([:len [/ip pool find ranges~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
+    :if ([:len [/ip route find dst-address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
+    :if ($Busy = 0) do={
+        :set ChosenSubnet $Cand
+    } else={
+        :put ("    - " . $Cand . ".0/24 is already used -> skipped")
     }
-    :if ($OwnSubnetFound = 0) do={
-        :put ("    existing " . $OwnVethName . " found but without a static IPv4 address; keeping preferred subnet " . $ContainerSubnet . ".0/24")
-    }
+    :set TryOctet ($TryOctet + 1)
 }
-# اگر نصب قبلی خودمان نیست، اولین ساب‌نت آزاد را از 172.28.0.0/24 به بالا پیدا کن:
-:if ($OwnSubnetFound = 0) do={
-    :put "    scanning for a FREE 172.x.0.0/24 subnet (checking /ip address, veth, ip pool, routes)..."
-    :local ChosenSubnet ""
-    :local TryOctet 28
-    :while (($ChosenSubnet = "") and ($TryOctet <= 80)) do={
-        :local Cand ("172." . $TryOctet . ".0")
-        :local Busy 0
-        :if ([:len [/ip address find address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-        :if ([:len [/interface veth find address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-        :if ([:len [/ip pool find ranges~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-        :if ([:len [/ip route find dst-address~("^" . $Cand . ".")]] > 0) do={ :set Busy 1 }
-        :if ($Busy = 0) do={
-            :set ChosenSubnet $Cand
-        } else={
-            :put ("    - " . $Cand . ".0/24 is already used -> skipped")
-        }
-        :set TryOctet ($TryOctet + 1)
-    }
-    :if ($ChosenSubnet = "") do={ :error "PREFLIGHT FAILED: no free 172.28-80.0/24 subnet found. Free a subnet manually or change the scan range (TryOctet) in this script." }
-    :set ContainerSubnet $ChosenSubnet
-    :set UbuntuAddr ($ChosenSubnet . ".2")
-    :set GatewayAddr ($ChosenSubnet . ".1")
-    :put ("    chosen FREE subnet: " . $ChosenSubnet . ".0/24 (Ubuntu: " . $UbuntuAddr . ", gateway: " . $GatewayAddr . ")")
-}
+:if ($ChosenSubnet = "") do={ :error "PREFLIGHT FAILED: no free 172.28-80.0/24 subnet found. Free a subnet manually or change the scan range (TryOctet) in this script." }
+:set ContainerSubnet $ChosenSubnet
+:set UbuntuAddr ($ChosenSubnet . ".2")
+:set GatewayAddr ($ChosenSubnet . ".1")
+:put ("    chosen FREE subnet: " . $ChosenSubnet . ".0/24 (Ubuntu: " . $UbuntuAddr . ", gateway: " . $GatewayAddr . ")")
+
 # چک دیسک: اگر دیسک خواسته‌شده پیدا نشد، به فایل‌سیستم ریشه روتر برمی‌گردیم (با هشدار):
 :if ($DiskName != "") do={
     :if ([:len [/disk find name=$DiskName]] = 0) do={
@@ -169,7 +151,9 @@
         :put ("    disk '" . $DiskName . "' found")
     }
 }
+:set RootDir ($DiskPrefix . "ubuntu-panel-" . $InstanceNum)
 :put ("    container files: root-dir=" . $RootDir . " tmpdir=" . $TmpDir)
+:put ("    instance summary: " . $ContainerName . " ip=" . $UbuntuAddr . " gateway=" . $GatewayAddr)
 :put "PREFLIGHT OK -> proceeding with installation..."
 :put "================================================================"
 
@@ -183,42 +167,37 @@
 
 # ---------- گام ۴) شبکه veth + NAT (داخلی و دسترسی خارجی SSH) ----------
 :put "[4/6] Creating veth, gateway address and NAT rules..."
-:if ([:len [/interface veth find name=veth-ubuntu]] = 0) do={
-    /interface veth add name=veth-ubuntu address=($UbuntuAddr . "/24") gateway=$GatewayAddr comment="Ubuntu panel container"
+:if ([:len [/interface veth find name=$VethName]] = 0) do={
+    /interface veth add name=$VethName address=($UbuntuAddr . "/24") gateway=$GatewayAddr comment=("Ubuntu container #" . $InstanceNum)
 }
-:if ([:len [/ip address find interface=veth-ubuntu]] = 0) do={
-    /ip address add address=($GatewayAddr . "/24") interface=veth-ubuntu comment="ubuntu-panel-gw"
+:if ([:len [/ip address find interface=$VethName]] = 0) do={
+    /ip address add address=($GatewayAddr . "/24") interface=$VethName comment=("ubuntu" . $InstanceNum . "-gw")
 }
-:if ([:len [/ip firewall nat find comment="ubuntu-panel-out"]] = 0) do={
-    /ip firewall nat add chain=srcnat action=masquerade src-address=($ContainerSubnet . ".0/24") comment="ubuntu-panel-out"
+:if ([:len [/ip firewall nat find comment=("ubuntu" . $InstanceNum . "-out")]] = 0) do={
+    /ip firewall nat add chain=srcnat action=masquerade src-address=($ContainerSubnet . ".0/24") comment=("ubuntu" . $InstanceNum . "-out")
 }
 :local WanInterface "ether1"
 :do {
     :set WanInterface [/ip route get [find dst-address=0.0.0.0/0 active=yes] interface]
 } on-error={ :set WanInterface "ether1" }
 :put ("    WAN interface (default route): " . $WanInterface)
-# ضد تداخل پورت خارجی: اگر قانون ubuntu-ssh قبلی هست همان پورتش reuse می‌شود،
-# وگرنه اگر پورت گرفته‌شده است، پورت آزاد بعدی انتخاب می‌شود:
-:if ([:len [/ip firewall nat find comment="ubuntu-ssh"]] > 0) do={
-    :set SshExternalPort [/ip firewall nat get [find comment="ubuntu-ssh"] dst-port]
-    :put ("    existing ubuntu-ssh NAT rule found; reusing its external port " . $SshExternalPort)
-} else={
-    :local portTries 0
-    :while (([:len [/ip firewall nat find chain=dstnat dst-port=$SshExternalPort]] > 0) and ($portTries < 50)) do={
-        :put ("    external SSH port " . $SshExternalPort . " already used by another NAT rule -> trying the next free port")
-        :set SshExternalPort ($SshExternalPort + 1)
-        :set portTries ($portTries + 1)
-    }
-    :if ($portTries > 0) do={ :put ("    chosen free external SSH port: " . $SshExternalPort) }
+# ضد تداخل پورت خارجی: هر نمونه Ubuntu پورت آزاد خودش را می‌گیرد
+# (نمونه اول 2222، نمونه بعدی 2223، ...؛ پورت‌های گرفته‌شده توسط NATهای دیگر هم رد می‌شوند):
+:local portTries 0
+:while (([:len [/ip firewall nat find chain=dstnat dst-port=$SshExternalPort]] > 0) and ($portTries < 50)) do={
+    :put ("    external SSH port " . $SshExternalPort . " already used by another NAT rule -> trying the next free port")
+    :set SshExternalPort ($SshExternalPort + 1)
+    :set portTries ($portTries + 1)
 }
-:if ([:len [/ip firewall nat find comment="ubuntu-ssh"]] = 0) do={
-    /ip firewall nat add chain=dstnat in-interface=$WanInterface dst-port=$SshExternalPort protocol=tcp action=dst-nat to-addresses=$UbuntuAddr to-ports=22 comment="ubuntu-ssh"
+:if ($portTries > 0) do={ :put ("    chosen free external SSH port: " . $SshExternalPort) }
+:if ([:len [/ip firewall nat find comment=("ubuntu" . $InstanceNum . "-ssh")]] = 0) do={
+    /ip firewall nat add chain=dstnat in-interface=$WanInterface dst-port=$SshExternalPort protocol=tcp action=dst-nat to-addresses=$UbuntuAddr to-ports=22 comment=("ubuntu" . $InstanceNum . "-ssh")
 }
-:if ([:len [/ip firewall filter find comment="ubuntu-ssh-fwd"]] = 0) do={
-    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment="ubuntu-ssh-fwd"
+:if ([:len [/ip firewall filter find comment=("ubuntu" . $InstanceNum . "-ssh-fwd")]] = 0) do={
+    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment=("ubuntu" . $InstanceNum . "-ssh-fwd")
 }
-:if ([:len [/ip firewall filter find comment="ubuntu-ssh-fwd-back"]] = 0) do={
-    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment="ubuntu-ssh-fwd-back"
+:if ([:len [/ip firewall filter find comment=("ubuntu" . $InstanceNum . "-ssh-fwd-back")]] = 0) do={
+    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment=("ubuntu" . $InstanceNum . "-ssh-fwd-back")
 }
 
 # ---------- گام ۵) ساخت کانتینر Ubuntu ----------
@@ -234,37 +213,38 @@
     /container mounts add list=ubuntu-bootstrap src="$BootstrapDir" dst=/bootstrap mode=ro
 }
 
-:if ([:len [/container find name=ubuntu-panel]] = 0) do={
-    /container add name=ubuntu-panel remote-image=$UbuntuImage interface=veth-ubuntu root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment="Ubuntu container"
+:if ([:len [/container find name=$ContainerName]] = 0) do={
+    /container add name=$ContainerName remote-image=$UbuntuImage interface=$VethName root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment=("Ubuntu container #" . $InstanceNum)
     :local tries 0
-    :local cstatus [/container print get [find name=ubuntu-panel] status]
+    :local cstatus [/container print get [find name=$ContainerName] status]
     :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
         :set tries ($tries + 1)
         :delay 10s
-        :set cstatus [/container print get [find name=ubuntu-panel] status]
+        :set cstatus [/container print get [find name=$ContainerName] status]
         :if (($tries % 6) = 0) do={ :put ("    extracting image... (" . $tries . " x 10s)") }
     }
     :put ("    image status: " . $cstatus)
 } else={
-    :put "    container ubuntu-panel already exists; reusing it."
-    /container set [find name=ubuntu-panel] start-on-boot=yes logging=yes
+    :put ("    container " . $ContainerName . " already exists; reusing it.")
+    /container set [find name=$ContainerName] start-on-boot=yes logging=yes
 }
 
 # ---------- گام ۶) استارت کانتینر ----------
 :put "[6/6] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
-:local cstatus2 [/container print get [find name=ubuntu-panel] status]
+:local cstatus2 [/container print get [find name=$ContainerName] status]
 :if ([:len $cstatus2] < 7 || [:pick $cstatus2 0 7] != "running") do={
-    /container start [find name=ubuntu-panel]
+    /container start [find name=$ContainerName]
 }
 :put "================================================================"
 :put "DONE. Container is starting; watch its bootstrap log:"
 :put "    /log print follow"
 :put "  (search for UBUNTU-BOOTSTRAP; for the AUTO root password search UBUNTU-SSH)"
 :put ("External SSH:  ssh -p " . $SshExternalPort . " root@<YOUR-ROUTER-PUBLIC-IP>")
-:put ("Management:    /container print   |   /container stop|start ubuntu-panel")
+:put ("Management:    /container print   |   /container stop|start " . $ContainerName)
 :put "Ubuntu only: the VPN bot panel is NOT installed automatically."
-:put "If ubuntu-panel already existed it was reused (not duplicated); to apply the"
-:put "latest bootstrap.sh run: /container stop ubuntu-panel  then  /container start ubuntu-panel"
+:put ("Each run creates a NEW numbered Ubuntu (" . $ContainerName . ", ip " . $UbuntuAddr . ", ssh port " . $SshExternalPort . ");")
+:put "previous containers are never reused or overwritten - run this script again"
+:put "any time to add another Ubuntu with its own free subnet and SSH port."
 :put "================================================================"
 
 }

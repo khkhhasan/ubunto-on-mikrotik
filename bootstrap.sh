@@ -173,5 +173,5 @@ fi
 
 # ---------- ۵) زنده نگه داشتن کانتینر ----------
 log "bootstrap done. Ubuntu VPS-style system is UP: tools + bot prerequisites installed, SSH root on port 22. (VPN bot panel is NOT installed by this repo.)"
-log "keeping container alive (exec sleep infinity). Stop it from MikroTik: /container stop ubuntu-panel"
+log "keeping container alive (exec sleep infinity). Stop it from MikroTik: /container stop <this-container-name>"
 exec sleep infinity
