@@ -67,9 +67,24 @@
 :do { /ip dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes } on-error={ :put "    /ip dns set failed (already set ?)" }
 :do { /system ntp client set enabled=yes servers=pool.ntp.org,1.pool.ntp.org } on-error={ :put "    NTP client set failed (optional)." }
 
-# ---------- گام ۱) پکیج container ----------
+# ترتیب مراحل مهم است: تا وقتی container در device-mode خاموش است، نصب پکیج container هنگام بوت نادیده گرفته می‌شود؛ پس اول device-mode، بعد پکیج.
+# ---------- گام ۱) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
+:local ContainerMode [/system/device-mode/print get container]
+:if ($ContainerMode != "yes") do={
+    /system/device-mode/update container=yes
+    :put "================================================================"
+    :put "PHYSICAL CONFIRMATION NEEDED (device-mode):"
+    :put "  Within 5 minutes press the RESET/MODE button, or power-cycle"
+    :put "  the device. On CHR: stop and start the virtual machine."
+    :put "  A regular /system/reboot CANCELS the request!"
+    :put "After the device comes back, run this script again:"
+    :put "    /import file-name=install-ubuntu.rsc"
+    :put "================================================================"
+} else={
+
+# ---------- گام ۲) پکیج container ----------
 :if ([:len [/system/package/find name="container" disabled=no]] = 0) do={
-    :put "[1/6] Container package NOT installed -> downloading the matching container package directly from MikroTik..."
+    :put "[2/6] Container package NOT installed -> downloading the matching container package directly from MikroTik..."
     # روش نصب: فایل container هم‌نسخه و هم‌معماری مستقیم از سرور دانلود MikroTik گرفته و در ریشهٔ فایل‌سیستم ریخته می‌شود؛
     # با یک reboot (از طریق Scheduler، غیرتعاملی) هنگام بوت نصب می‌شود. عمداً از check-for-updates/apply-changes استفاده نمی‌شود:
     # check-for-updates در ترمینال پیجر دارد، داخل Scheduler روی 7.23 گیر می‌کند (تست میدانی: اجرا شد ولی جلو نرفت) و apply-changes پرامپت y می‌خواهد.
@@ -85,27 +100,17 @@
     :if ($ArchName = "tile") do={ :set ArchSuffix "-tile" }
     :local PkgFile ("container-" . $PkgVer . $ArchSuffix . ".npk")
     :local PkgUrl ("https://download.mikrotik.com/routeros/" . $PkgVer . "/" . $PkgFile)
-    :put ("    downloading " . $PkgUrl . " ...")
-    :do { /tool fetch url=$PkgUrl dst-path=$PkgFile check-certificate=no } on-error={ :error ("package download failed (" . $PkgUrl . "): " . $error . " ; check internet/DNS, or install the container .npk manually (see README), then re-run this script.") }
-    :put ("    downloaded " . $PkgFile . "; scheduling reboot via scheduler...")
+    :if ([:len [/file/find name=$PkgFile]] > 0) do={
+        :put ("    " . $PkgFile . " already on the router; reusing it.")
+    } else={
+        :put ("    downloading " . $PkgUrl . " ...")
+        :do { /tool fetch url=$PkgUrl dst-path=$PkgFile check-certificate=no } on-error={ :error ("package download failed (" . $PkgUrl . "): " . $error . " ; check internet/DNS, or install the container .npk manually (see README), then re-run this script.") }
+        :put ("    downloaded " . $PkgFile . "; scheduling reboot via scheduler...")
+    }
     # اجرای فوریِ قطعی: start-time=00:00:00 با interval=5s روی مرزهای ۵‌ثانیه‌ای ساعت صدا زده می‌شود و on-event اول کار خودش را حذف می‌کند (یک‌باره).
     :do { /system scheduler remove [find name="ubunto-apply-pkg"] } on-error={}
     :do { /system scheduler add name="ubunto-apply-pkg" start-time=00:00:00 interval=5s on-event="/system scheduler remove [find name=\"ubunto-apply-pkg\"]; :log info \"ubunto-pkg: rebooting to install container package\"; /system reboot" } on-error={ :error ("failed to schedule reboot: " . $error . " ; install the container .npk manually (see README), then re-run this script.") }
-    :put "[1/6] Router will reboot now and install the container package during boot. After reboot, re-run: /import file-name=install-ubuntu.rsc"
-} else={
-
-# ---------- گام ۲) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
-:local ContainerMode [/system/device-mode/print get container]
-:if ($ContainerMode != "yes") do={
-    /system/device-mode/update container=yes
-    :put "================================================================"
-    :put "PHYSICAL CONFIRMATION NEEDED (device-mode):"
-    :put "  Within 5 minutes press the RESET/MODE button, or power-cycle"
-    :put "  the device. On CHR: stop and start the virtual machine."
-    :put "  A regular /system/reboot CANCELS the request!"
-    :put "After the device comes back, run this script again:"
-    :put "    /import file-name=mikrotik-install-ubuntu.rsc"
-    :put "================================================================"
+    :put "[2/6] Router will reboot now and install the container package during boot. After reboot, re-run: /import file-name=install-ubuntu.rsc"
 } else={
 
 # ---------- گام ۰) بررسی اولیه: کانتینر/veth موجود + انتخاب ساب‌نت خالی (ضد تداخل IP) ----------
