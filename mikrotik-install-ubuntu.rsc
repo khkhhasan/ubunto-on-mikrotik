@@ -63,6 +63,10 @@
 :put ("External SSH:    port " . $SshExternalPort . " -> Ubuntu port 22")
 :put "================================================================"
 
+# DNS و NTP از همین اول: روی روتر تازه برای check-for-updates و دانلود پکیج/ایمیج لازم‌اند:
+:do { /ip dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes } on-error={ :put "    /ip dns set failed (already set ?)" }
+:do { /system ntp client set enabled=yes servers=pool.ntp.org,1.pool.ntp.org } on-error={ :put "    NTP client set failed (optional)." }
+
 # ---------- گام ۱) پکیج container ----------
 :if ([:len [/system/package/find name="container" disabled=no]] = 0) do={
     :put "[1/6] Container package NOT installed -> installing it now (needs internet)..."
