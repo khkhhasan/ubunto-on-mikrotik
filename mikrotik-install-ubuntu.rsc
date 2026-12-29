@@ -71,13 +71,19 @@
 # ---------- گام ۱) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
 :local ContainerMode [/system/device-mode/get container]
 :if (($ContainerMode != "yes") and ($ContainerMode != true)) do={
+    # رزوم خودکار: بعد از تأیید فیزیکی و هر reboot بعدی، اسکریپت هنگام بوت خودش دوباره import می‌شود تا کاربر مجبور نباشد بعد از هر ریبوت دستی import کند.
+    # فقط وقتی device-mode قبلاً تأیید شده باشد import می‌کند (تا تلاش اضافه نسوزاند) و در leg نهایی خودش را حذف می‌کند.
+    :do { /system script remove ubunto-resume-run } on-error={}
+    :do { /system script add name=ubunto-resume-run source=":local dm [/system/device-mode/get container]; :if ((($dm = \"yes\") or ($dm = true))) do={ :delay 45s; :if ([:len [/system/package/find name=\"container\" disabled=no]] = 0) do={ /import file-name=install-ubuntu.rsc } else={ /system scheduler remove [find name=\"ubunto-resume\"]; /import file-name=install-ubuntu.rsc } }" } on-error={ :put "    WARNING: could not create auto-resume script; re-run /import manually after each reboot." }
+    :do { /system scheduler remove [find name="ubunto-resume"] } on-error={}
+    :do { /system scheduler add name=ubunto-resume start-time=startup interval=0s on-event="/system script run ubunto-resume-run" } on-error={ :put "    WARNING: could not create auto-resume scheduler; re-run /import manually after each reboot." }
     :put "================================================================="
     :put "READY? Open the hosting panel NOW (Hetzner: server page, Stop button ready)."
     :put "The 5-minute countdown starts with the NEXT command below."
     :put "Then: click Stop, wait until off, click Start - all within 5 minutes."
     :put "A regular /system/reboot CANCELS it - panel stop/start ONLY!"
-    :put "After the device comes back, run this script again:"
-    :put "    /import file-name=install-ubuntu.rsc"
+    :put "After the device comes back the script CONTINUES AUTOMATICALLY (auto-resume on boot)."
+    :put "No more commands needed - just watch: /log print follow"
     :put "================================================================="
     :local updMsg [/system/device-mode/update container=yes]
     :if ([:len $updMsg] > 0) do={ :put $updMsg }
