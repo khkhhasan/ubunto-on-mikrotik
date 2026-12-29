@@ -26,9 +26,20 @@
 
 ## روش اجرا
 
-### روش پیشنهادی: ویرایش متغیرها + import
+### روش اول (ساده‌ترین): اول دانلود، بعد اجرا
 
-۱. فایل [`mikrotik-install-ubuntu.rsc`](mikrotik-install-ubuntu.rsc) را دانلود کنید و متغیرهای بالای فایل را ویرایش کنید:
+در ترمینال MikroTik **دقیقاً همین دو خط را به‌ترتیب بزنید** — خط اول فایل اسکریپت را از گیت‌هاب روی روتر دانلود می‌کند، خط دوم همان اسکریپت (کد اصلی) را اجرا می‌کند:
+
+```routeros
+/tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/mikrotik-install-ubuntu.rsc" dst-path=install-ubuntu.rsc check-certificate=no
+/import file-name=install-ubuntu.rsc
+```
+
+> ⚠️ لینک را دقیقاً همین‌طور خام (plain text) کپی کنید؛ دور لینک براکت `[ ]`، پرانتز `( )` یا هر فرمت لینک دیگری نگذارید، وگرنه `/tool fetch` خطا می‌دهد. در این روش مقادیر پیش‌فرض استفاده می‌شوند: دیسک `disk1` (اگر پیدا نشود اسکریپت خودش به فایل‌سیستم روتر برمی‌گردد)، پورت SSH خارجی `2222` و رمز root در حالت `AUTO` (تصادفی، چاپ‌شده در لاگ روتر).
+
+### روش دوم: ویرایش متغیرها + آپلود + اجرا
+
+اگر دیسک، پورت یا رمز root خاصی می‌خواهید: فایل [`mikrotik-install-ubuntu.rsc`](mikrotik-install-ubuntu.rsc) را دانلود کنید، متغیرهای بالای فایل را ویرایش کنید، با WinBox (Files) روی روتر آپلود کنید و فقط خط اجرا را بزنید:
 
 | متغیر | توضیح |
 |---|---|
@@ -37,17 +48,8 @@
 | `UbuntuRootPassword` | ‏`"AUTO"` رمز قوی تصادفی می‌سازد و در لاگ روتر چاپ می‌کند؛ یا رمز دلخواه خودتان |
 | `UbuntuImage` | ایمیج کانتینر (پیش‌فرض `ubuntu:24.04`) |
 
-۲. فایل را با WinBox (Files) روی روتر آپلود کنید و در ترمینال MikroTik بزنید:
-
 ```routeros
 /import file-name=mikrotik-install-ubuntu.rsc
-```
-
-### روش سریع: import مستقیم از GitHub
-
-```routeros
-/tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/mikrotik-install-ubuntu.rsc" dst-path=install-ubuntu.rsc check-certificate=no
-/import file-name=install-ubuntu.rsc
 ```
 
 ## جریان اجرا (ممکن است دو مرحله reboot داشته باشد — نرمال است)
