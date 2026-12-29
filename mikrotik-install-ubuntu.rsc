@@ -40,9 +40,9 @@
 :local SshExternalPort 2222
 
 # رمز root اوبونتو:
-#   "AUTO"  = رمز قوی تصادفی ساخته می‌شود و یک‌بار در لاگ روتر چاپ می‌شود
-#             (لاگ: دستور /log/print — دنبال UBUNTU-SSH بگردید، همان اول کار ذخیره‌اش کنید)
-#   یا یک رمز دلخواه خودتان بگذارید، مثلاً: "MyStrongPass123!"
+#   "AUTO"  = هنگام نصب از شما رمز پرسیده می‌شود؛ Enter خالی = رمز قوی تصادفی ساخته و
+#             یک‌بار در لاگ روتر چاپ می‌شود (دنبال UBUNTU-SSH بگردید، همان اول کار ذخیره‌اش کنید)
+#   یا برای اجرای بدون پرسش، یک رمز دلخواه خودتان همین‌جا بگذارید، مثلاً: "MyStrongPass123!"
 :local UbuntuRootPassword "AUTO"
 
 # ایمیج و شبکه داخلی کانتینر:
@@ -94,6 +94,36 @@
     :put "  3) after boot verify:  /system device-mode print  (container: yes)"
     :put "================================================================="
 } else={
+
+# رمز root: اگر در فایل رمز مشخصی گذاشته نشده باشد (AUTO)، همین‌جا هنگام نصب پرسیده می‌شود؛
+# Enter خالی = همان رمز تصادفی AUTO. در RouterOS قدیمی‌تر از 7.11 که /terminal/ask نیست، بدون پرسش AUTO می‌ماند.
+:if ($UbuntuRootPassword = "AUTO") do={
+    :put "================================================================"
+    :put "Ubuntu root password: type a password and press Enter, or just press Enter for an AUTO random password."
+    :local EnteredPw ""
+    :local AskOk true
+    :do { :set EnteredPw [/terminal/ask "Root password (Enter=AUTO): "] } on-error={ :set AskOk false }
+    :if ($AskOk = false) do={
+        :put "    interactive password prompt unavailable on this RouterOS version -> using AUTO random password"
+    } else={
+        :if ([:len $EnteredPw] > 0) do={
+            :local BadChar false
+            :if ([:find $EnteredPw "\""] >= 0) do={ :set BadChar true }
+            :if ([:find $EnteredPw "\\"] >= 0) do={ :set BadChar true }
+            :if ([:find $EnteredPw "\$"] >= 0) do={ :set BadChar true }
+            :if ($BadChar = true) do={
+                :put "    password contains an unsupported character (quote/backslash/dollar) -> using AUTO random password instead"
+            } else={
+                :set UbuntuRootPassword $EnteredPw
+                :put "    using the root password you entered"
+                :if ([:len $EnteredPw] < 8) do={ :put "    WARNING: password is shorter than 8 characters" }
+            }
+        } else={
+            :put "    using AUTO random root password (printed in the log as UBUNTU-SSH)"
+        }
+    }
+    :put "================================================================"
+}
 
 # ---------- گام ۰) بررسی اولیه: کانتینر/veth موجود + انتخاب ساب‌نت خالی (ضد تداخل IP) ----------
 :put "================================================================"
