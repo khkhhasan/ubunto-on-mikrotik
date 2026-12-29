@@ -291,12 +291,16 @@
     :local tries 0
     :local cstatus ""
     :local cfind [/container find name=$ContainerName]
-    :if ([:len $cfind] > 0) do={ :set cstatus [/container get [:pick $cfind 0] status] }
+    :local cid ""
+    :foreach cx in=$cfind do={ :if ($cid = "") do={ :set cid $cx } }
+    :if ($cid != "") do={ :set cstatus [/container get $cid status] }
     :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
         :set tries ($tries + 1)
         :delay 10s
         :set cfind [/container find name=$ContainerName]
-        :if ([:len $cfind] > 0) do={ :set cstatus [/container get [:pick $cfind 0] status] }
+        :set cid ""
+        :foreach cx in=$cfind do={ :if ($cid = "") do={ :set cid $cx } }
+        :if ($cid != "") do={ :set cstatus [/container get $cid status] }
         :if (($tries % 6) = 0) do={ :put ("    extracting image... (" . $tries . " x 10s)") }
     }
     :put ("    image status: " . $cstatus)
@@ -309,7 +313,9 @@
 :put "[4/4] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
 :local cstatus2 ""
 :local cfind2 [/container find name=$ContainerName]
-:if ([:len $cfind2] > 0) do={ :set cstatus2 [/container get [:pick $cfind2 0] status] }
+:local cid2 ""
+:foreach cx2 in=$cfind2 do={ :if ($cid2 = "") do={ :set cid2 $cx2 } }
+:if ($cid2 != "") do={ :set cstatus2 [/container get $cid2 status] }
 :local IsRunning 0
 :if ([:len $cstatus2] >= 7) do={
     :if ([:pick $cstatus2 0 7] = "running") do={ :set IsRunning 1 }
