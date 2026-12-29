@@ -1,15 +1,22 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  Bootstrap اوبونتو داخل کانتینر MikroTik (فقط Ubuntu — بدون نصب ربات)
+#  Bootstrap اوبونتو داخل کانتینر MikroTik
+#  مثل یک VPS کامل (بدون نصب خود ربات): Ubuntu آماده کار با ابزارهای
+#  استاندارد سرور + همه پیش‌نیازهای نصب پنل ربات.
 #  این اسکریپت به‌عنوان دستور اصلی کانتینر (cmd) اجرا می‌شود:
 #    /bin/bash /bootstrap/bootstrap.sh
 #  کارها به‌صورت خودکار و idempotent (قابل تکرار در هر استارت کانتینر):
 #    ۱) فیکس DNS در صورت خالی بودن resolv.conf
-#    ۲) آپدیت apt و نصب ابزارهای پایه + پیش‌نیازهای پنل (فقط دفعه اول / وقتی چیزی کم است)
-#    ۳) فعال‌سازی SSH با ورود root (رمز از متغیر UBUNTU_ROOT_PASSWORD؛
-#       مقدار AUTO یعنی رمز تصادفی یک‌بار ساخته و در لاگ روتر چاپ می‌شود
-#       و در /root/.ubuntu-root-password ذخیره می‌شود)
-#    ۴) زنده نگه‌داشتن کانتینر با sleep infinity
+#    ۲) apt update (+ آپگرید و تلاش با IPv4 اجباری اگر لازم شد) و نصب:
+#       - گروه حیاتیِ پیش‌نیازهای پنل: git, curl, tar, ca-certificates,
+#         python3, python3-venv, python3-pip, supervisor, openssh-server و...
+#       - گروه VPS: vim, tmux, htop, ابزار شبکه، build-essential, cron,
+#         unattended-upgrades و...
+#    ۳) منطقه زمانی Asia/Tehran، هاست‌نیم، لوکیل en_US.UTF-8، MOTD و aliasهای root
+#    ۴) فعال‌سازی SSH با ورود root (رمز از UBUNTU_ROOT_PASSWORD؛ AUTO یعنی
+#       رمز تصادفی یک‌باره که در لاگ روتر چاپ و در /root/.ubuntu-root-password ذخیره می‌شود)
+#    ۵) استارت cron + زمان‌بندی آپدیت امنیتی خودکار روزانه
+#    ۶) زنده نگه‌داشتن کانتینر با sleep infinity
 #  نکته: پنل ربات در این اسکریپت نصب نمی‌شود؛ این ریپو فقط Ubuntu را بالا می‌آورد.
 # =====================================================================
 export DEBIAN_FRONTEND=noninteractive
@@ -25,29 +32,80 @@ if ! grep -q '^nameserver' /etc/resolv.conf 2>/dev/null; then
     log "resolv.conf was empty -> set 1.1.1.1 / 8.8.8.8"
 fi
 
-# ---------- ۲) پیش‌نیازهای apt (فقط وقتی چیزی کم است) ----------
+# ---------- ۲) آپدیت apt و نصب پکیج‌ها (فقط وقتی چیزی کم است؛ fast boot در استارت‌های بعدی) ----------
 need_apt=0
 [ -x /usr/sbin/sshd ] || need_apt=1
 dpkg -s python3-venv >/dev/null 2>&1 || need_apt=1
+dpkg -s ca-certificates >/dev/null 2>&1 || need_apt=1
 command -v git >/dev/null 2>&1 || need_apt=1
 command -v curl >/dev/null 2>&1 || need_apt=1
 command -v supervisord >/dev/null 2>&1 || need_apt=1
+command -v htop >/dev/null 2>&1 || need_apt=1
+command -v vim >/dev/null 2>&1 || need_apt=1
+command -v tmux >/dev/null 2>&1 || need_apt=1
+[ -x /usr/sbin/cron ] || need_apt=1
 
 if [ "$need_apt" = 1 ]; then
-    log "apt update + installing base tools and panel prerequisites (first boot or missing pieces)..."
-    apt-get update -qq >/tmp/bootstrap-apt.log 2>&1 || apt-get update >>/tmp/bootstrap-apt.log 2>&1 || true
-    # ابزارهای پایه Ubuntu + پیش‌نیازهای نصب پنل ربات (خود پنل نصب نمی‌شود)
+    log "apt update + upgrade + installing VPS tools and bot prerequisites (first boot or missing pieces)..."
+    : >/tmp/bootstrap-apt.log
+    if ! apt-get update -qq >>/tmp/bootstrap-apt.log 2>&1; then
+        log "apt update failed/timed out -> retrying with forced IPv4"
+        printf 'Acquire::ForceIPv4 "true";\n' >/etc/apt/apt.conf.d/99bootstrap-force-ipv4 2>/dev/null || true
+        apt-get update -qq >>/tmp/bootstrap-apt.log 2>&1 || log "WARNING: apt update still failing; see /tmp/bootstrap-apt.log"
+    fi
+    apt-get -y -qq upgrade >>/tmp/bootstrap-apt.log 2>&1 || log "WARNING: apt upgrade had issues; continuing to install"
+
+    # گروه حیاتی: دقیقاً پیش‌نیازهای install.sh رسمی پنل + پایه‌های سرور
     apt-get install -y -qq --no-install-recommends \
-        ca-certificates curl git python3 python3-venv python3-pip \
+        ca-certificates curl git tar python3 python3-venv python3-pip \
         supervisor openssh-server software-properties-common \
-        iproute2 iputils-ping dnsutils nano sudo tzdata \
+        sudo tzdata procps \
         >>/tmp/bootstrap-apt.log 2>&1 \
-      || { log "WARNING: apt install failed; last lines of /tmp/bootstrap-apt.log:"; tail -n 40 /tmp/bootstrap-apt.log; }
+      || { log "WARNING: critical prerequisites install FAILED; last lines of /tmp/bootstrap-apt.log:"; tail -n 40 /tmp/bootstrap-apt.log; }
+
+    # گروه VPS: ابزارهای استاندارد یک سرور VPS کامل (اگر یکی نصب نشد، Ubuntu باز هم بالا می‌آید)
+    apt-get install -y -qq --no-install-recommends \
+        wget vim nano tmux htop less unzip zip gnupg lsb-release apt-transport-https \
+        build-essential python3-dev libffi-dev libssl-dev \
+        cron locales unattended-upgrades \
+        iproute2 iputils-ping bind9-dnsutils net-tools whois traceroute mtr-tiny tcpdump \
+        lsof sysstat psmisc sqlite3 jq rsync ncdu \
+        >>/tmp/bootstrap-apt.log 2>&1 \
+      || log "WARNING: some VPS extra tools failed to install; Ubuntu is still up. See /tmp/bootstrap-apt.log"
 else
-    log "prerequisites already present; skipping apt (fast boot)"
+    log "VPS tools and prerequisites already present; skipping apt (fast boot)"
 fi
 
-# ---------- ۳) SSH با root ----------
+# ---------- ۳) حس‌وحال VPS: تایم‌زون تهران، هاست‌نیم، لوکیل، MOTD، alias ----------
+if [ -e /usr/share/zoneinfo/Asia/Tehran ]; then
+    ln -sf /usr/share/zoneinfo/Asia/Tehran /etc/localtime 2>/dev/null || true
+    echo "Asia/Tehran" >/etc/timezone 2>/dev/null || true
+fi
+echo "ubuntu" >/etc/hostname 2>/dev/null || true
+hostname ubuntu 2>/dev/null || true
+
+if command -v locale-gen >/dev/null 2>&1 && ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$'; then
+    locale-gen en_US.UTF-8 >>/tmp/bootstrap-apt.log 2>&1 || true
+fi
+command -v update-locale >/dev/null 2>&1 && update-locale LANG=en_US.UTF-8 >/dev/null 2>&1 || true
+
+cat >/etc/motd <<'EOF'
+Ubuntu on MikroTik — VPS-style container (panel prerequisites ready, bot NOT auto-installed)
+SSH: root login on port 22 | Tools: tmux htop vim curl git python3 supervisor cron ...
+EOF
+
+if ! grep -q "ubunto-on-mikrotik aliases" /root/.bashrc 2>/dev/null; then
+    cat >>/root/.bashrc <<'EOF'
+# ubunto-on-mikrotik aliases
+alias ll='ls -alF'
+alias la='ls -A'
+alias ports='ss -tulpn'
+alias mem='free -h'
+alias ..='cd ..'
+EOF
+fi
+
+# ---------- ۴) SSH با root ----------
 mkdir -p /run/sshd
 ssh-keygen -A >/dev/null 2>&1 || true
 # drop-in مخصوص سرور (قبل از تنظیمات اصلی خوانده می‌شود و ورود root با رمز را باز می‌کند)
@@ -86,7 +144,7 @@ if [ -n "$ROOTPW" ]; then
     printf 'root:%s\n' "$ROOTPW" | chpasswd && log "root password set"
 fi
 
-# استارت sshd (در کانتینر systemd نیست؛ مستقیم اجرا می‌شود)
+# استارت سرویس‌های سروری بدون systemd: sshd و cron
 if pgrep -x sshd >/dev/null 2>&1; then
     log "sshd already running"
 else
@@ -97,8 +155,23 @@ else
         log "WARNING: sshd did not start; try manually: /usr/sbin/sshd"
     fi
 fi
+if [ -x /usr/sbin/cron ]; then
+    if pgrep -x cron >/dev/null 2>&1; then
+        log "cron already running"
+    else
+        service cron start >/dev/null 2>&1 || /usr/sbin/cron || true
+        pgrep -x cron >/dev/null 2>&1 && log "cron started" || log "WARNING: cron did not start"
+    fi
+fi
 
-# ---------- ۴) زنده نگه داشتن کانتینر ----------
-log "bootstrap done. Ubuntu is up. SSH: root login on port 22. (VPN bot panel is NOT installed by this repo.)"
+# آپدیت امنیتی خودکار روزانه (مثل VPSها)
+if [ -x /usr/bin/unattended-upgrade ]; then
+    printf '17 4 * * * root /usr/bin/unattended-upgrade --quiet >>/var/log/unattended-upgrades.log 2>&1\n' \
+      >/etc/cron.d/vps-unattended-upgrade 2>/dev/null || true
+    chmod 644 /etc/cron.d/vps-unattended-upgrade 2>/dev/null || true
+fi
+
+# ---------- ۵) زنده نگه داشتن کانتینر ----------
+log "bootstrap done. Ubuntu VPS-style system is UP: tools + bot prerequisites installed, SSH root on port 22. (VPN bot panel is NOT installed by this repo.)"
 log "keeping container alive (exec sleep infinity). Stop it from MikroTik: /container stop ubuntu-panel"
 exec sleep infinity

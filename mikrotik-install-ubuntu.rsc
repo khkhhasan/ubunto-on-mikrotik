@@ -140,7 +140,7 @@
 }
 
 # ---------- گام ۶) استارت کانتینر ----------
-:put "[6/6] Starting container (first boot installs apt prerequisites + SSH; no bot panel)..."
+:put "[6/6] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
 :local cstatus2 [/container print get [find name=ubuntu-panel] status]
 :if ([:len $cstatus2] < 7 || [:pick $cstatus2 0 7] != "running") do={
     /container start [find name=ubuntu-panel]
