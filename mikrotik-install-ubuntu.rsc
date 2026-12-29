@@ -100,7 +100,19 @@
 :put "PREFLIGHT CHECK (before installing anything):"
 :put ("    containers found: " . [:len [/container find]])
 :foreach ci in=[/container find] do={
-    :put ("    - container " . [/container get $ci name] . " interface=" . [/container get $ci interface] . " status=" . [/container get $ci status])
+    :do {
+        :local cinfo [/container get $ci]
+        :local cst ""
+        :if (([:typeof ($cinfo->"status")] = "str") and ([:len ($cinfo->"status")] > 0)) do={
+            :set cst ($cinfo->"status")
+        } else={
+            :if (($cinfo->"stopped") = true) do={ :set cst "stopped" }
+            :if (($cinfo->"running") = true) do={ :set cst "running" }
+            :if (($cinfo->"extracting") = true) do={ :set cst "extracting" }
+            :if (($cinfo->"error") = true) do={ :set cst "error" }
+        }
+        :put ("    - container " . ($cinfo->"name") . " interface=" . ($cinfo->"interface") . " status=" . $cst)
+    } on-error={ :put "    - container (details unavailable)" }
 }
 :put ("    veth interfaces found: " . [:len [/interface veth find]])
 :foreach vi in=[/interface veth find] do={
