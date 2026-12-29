@@ -1,8 +1,8 @@
 <div dir="rtl" align="right">
 
-# 🐧 Ubuntu روی MikroTik (با Container) + نصب خودکار پنل ربات فروش OpenVPN
+# 🐧 Ubuntu روی MikroTik (با Container) — فقط Ubuntu
 
-این ریپو یک روش کامل و خودکار می‌دهد که روی MikroTik شما (CHR یا هر دستگاه RouterOS 7.21 به بالا که پکیج **Container** داشته باشد) یک کانتینر **Ubuntu** بالا بیاید و **همه پیش‌نیازهای نصب پنل ربات فروش OpenVPN** ([OPENVPN-SALE-BOT-2](https://github.com/khkhhasan/OPENVPN-SALE-BOT-2)) و خود پنل، خودکار داخلش نصب شوند — فقط کافی است اسکریپت را در ترمینال MikroTik وارد (import) کنید.
+این ریپو یک روش کامل و خودکار می‌دهد که روی MikroTik شما (CHR یا هر دستگاه RouterOS 7.21 به بالا که پکیج **Container** داشته باشد) یک کانتینر **Ubuntu** بالا بیاید — **بدون نصب ربات**. فقط کافی است اسکریپت را در ترمینال MikroTik وارد (import) کنید.
 
 همه‌چیز اتوماتیک انجام می‌شود:
 
@@ -11,8 +11,10 @@
 - ساخت شبکه داخلی کانتینر (veth) و NAT خروج به اینترنت
 - **دسترسی از خارج به Ubuntu**: فوروارد پورت SSH از سمت WAN روتر به داخل Ubuntu
 - ورود به Ubuntu با کاربر **root** (رمز AUTO تصادفی در لاگ روتر چاپ می‌شود، یا رمز دلخواه خودتان)
-- نصب پیش‌نیازهای apt پنل داخل Ubuntu؛ و اگر توکن ربات و آیدی مدیر اصلی را در متغیرهای اسکریپت بدهید، **خود پنل هم** با `install.sh` رسمی و بدون تعامل نصب و با supervisor اجرا می‌شود
+- آپدیت apt و نصب ابزارهای پایه Ubuntu + پیش‌نیازهای نصب پنل ربات (بدون اینکه خود پنل نصب شود؛ Ubuntu آماده هر کاری است)
 - استارت خودکار کانتینر بعد از reboot روتر (`start-on-boot`)
+
+> این ریپو **ربات/پنل را نصب نمی‌کند**؛ فقط Ubuntu را کامل بالا می‌آورد.
 
 ## پیش‌نیازها
 
@@ -32,8 +34,6 @@
 | `DiskName` | نام دیسک از روی `/disk/print` (روی CHR معمولاً `disk1`). اگر دیسک جداگانه ندارید خالی بگذارید تا از دیسک سیستم روتر استفاده شود. |
 | `SshExternalPort` | پورت خارجی SSH روی روتر (پیش‌فرض 2222 ← داخل Ubuntu روی 22) |
 | `UbuntuRootPassword` | ‏`"AUTO"` رمز قوی تصادفی می‌سازد و در لاگ روتر چاپ می‌کند؛ یا رمز دلخواه خودتان |
-| `TelegramBotToken` | توکن ربات — اگر پر شود پنل کامل خودکار نصب می‌شود |
-| `SuperAdminId` | آیدی عددی تلگرام مدیر اصلی ربات |
 | `UbuntuImage` | ایمیج کانتینر (پیش‌فرض `ubuntu:24.04`) |
 
 ۲. فایل را با WinBox (Files) روی روتر آپلود کنید و در ترمینال MikroTik بزنید:
@@ -42,9 +42,7 @@
 /import file-name=mikrotik-install-ubuntu.rsc
 ```
 
-### روش سریع: import مستقیم از GitHub (بدون توکن)
-
-اگر توکن را نمی‌خواهید در اسکریپت بگذارید، می‌توانید مستقیم از گیت‌هاب import کنید؛ در این حالت Ubuntu + پیش‌نیازها + SSH آماده می‌شوند و پنل را بعداً با SSH نصب می‌کنید (قدم «نصب پنل با SSH» پایین):
+### روش سریع: import مستقیم از GitHub
 
 ```routeros
 /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/mikrotik-install-ubuntu.rsc" dst-path=install-ubuntu.rsc check-certificate=no
@@ -55,10 +53,10 @@
 
 1. **پکیج Container:** اگر نصب نباشد اسکریپت آن را از سرور آپدیت MikroTik فعال و نصب می‌کند و روتر reboot می‌شود. بعد از بالا آمدن، اسکریپت را **دوباره** import کنید. (اگر نصب خودکار جواب نداد: از صفحه دانلود MikroTik، پکیج Extra Packages مربوط به نسخه و معماری روتر را بگیرید، فایل `container` داخلش را با WinBox روی روتر بریزید، reboot کنید و اسکریپت را دوباره import کنید.)
 2. **device-mode:** اسکریپت پیام «PHYSICAL CONFIRMATION NEEDED» می‌دهد. ظرف ۵ دقیقه دکمه Reset/Mode را فشار دهید یا برق را قطع/وصل کنید (روی CHR: ماشین مجازی را stop/start کنید — **reboot معمولی درخواست را لغو می‌کند**). بعد از بالا آمدن روتر، اسکریپت را **دوباره** import کنید.
-3. **ساخت کانتینر:** شبکه veth، قوانین NAT (خروج + فوروارد SSH از WAN)، دانلود ایمیج Ubuntu از Docker Hub و استخراج آن روی دیسک انجام می‌شود (چند دقیقه طول می‌کشد؛ وضعیتش را با `/container print` ببینید — تا وقتی `extracting` است صبر کنید).
-4. **استارت و بوت‌استرپ داخل Ubuntu:** کانتینر استارت می‌شود و [`bootstrap.sh`](bootstrap.sh) داخلش اجرا می‌گردد: DNS، نصب apt پیش‌نیازهای پنل، فعال‌سازی SSH با root، و (اگر توکن داده باشید) نصب کامل پنل با supervisor. خروجی این مراحل در لاگ روتر با پیشوند `UBUNTU-BOOTSTRAP:` دیده می‌شود.
+3. **ساخت کانتینر:** شبکه veth، قوانین NAT (خروج + فوروارد SSH از WAN) و دانلود ایمیج Ubuntu از Docker Hub انجام می‌شود (چند دقیقه طول می‌کشد؛ وضعیتش را با `/container print` ببینید — تا وقتی `extracting` است صبر کنید).
+4. **استارت و بوت‌استرپ داخل Ubuntu:** کانتینر استارت می‌شود و [`bootstrap.sh`](bootstrap.sh) داخلش اجرا می‌گردد: DNS، آپدیت apt و نصب ابزارها/پیش‌نیازها، و فعال‌سازی SSH با root. خروجی این مراحل در لاگ روتر با پیشوند `UBUNTU-BOOTSTRAP:` دیده می‌شود.
 
-## بعد از اتمام: ورود به Ubuntu و پنل
+## بعد از اتمام: ورود به Ubuntu
 
 ```routeros
 /container print          ← وضعیت کانتینر (باید running باشد)
@@ -71,22 +69,7 @@
 ssh -p 2222 root@YOUR-ROUTER-PUBLIC-IP
 ```
 
-- اگر رمز را روی `AUTO` گذاشته باشید، رمز root یک‌بار در لاگ روتر چاپ شده (دنبال `UBUNTU-SSH` بگردید) و داخل خود Ubuntu هم در فایل `/root/.ubuntu-root-password` ذخیره است.
-- وضعیت پنل داخل Ubuntu:
-
-```bash
-supervisorctl -c /root/OPENVPN-SALE-BOT-2/supervisord.conf status vpn-bot
-tail -f /root/OPENVPN-SALE-BOT-2/bot.log
-```
-
-- **سرور MikroTik و اطلاعات کارت** مثل همیشه از پنل مدیریت خود ربات (داخل تلگرام) اضافه/تنظیم می‌شوند — این اسکریپت فقط Ubuntu و پنل را آماده می‌کند.
-
-### نصب پنل با SSH (اگر توکن را در اسکریپت ندادید)
-
-```bash
-export TELEGRAM_BOT_TOKEN=... SUPER_ADMIN_IDS=123456
-curl -fsSL https://raw.githubusercontent.com/khkhhasan/OPENVPN-SALE-BOT-2/main/install.sh | bash
-```
+اگر رمز را روی `AUTO` گذاشته باشید، رمز root یک‌بار در لاگ روتر چاپ شده (دنبال `UBUNTU-SSH` بگردید) و داخل خود Ubuntu هم در فایل `/root/.ubuntu-root-password` ذخیره است.
 
 ## مدیریت کانتینر
 
@@ -97,7 +80,7 @@ curl -fsSL https://raw.githubusercontent.com/khkhhasan/OPENVPN-SALE-BOT-2/main/i
 /container set ubuntu-panel start-on-boot=yes
 ```
 
-> ⚠️ `/container repull` پوشه root-dir کانتینر را از نو می‌سازد و اطلاعات داخل Ubuntu پاک می‌شود؛ برای آپدیت پنل از روش آپدیت خود ربات (`git pull` یا دکمه آپدیت در پنل مدیریت بات) استفاده کنید، نه repull.
+> ⚠️ `/container repull` پوشه root-dir کانتینر را از نو می‌سازد و اطلاعات داخل Ubuntu پاک می‌شود؛ برای نو شدن Ubuntu از روش دیگری استفاده کنید، نه repull.
 
 ## عیب‌یابی
 
@@ -114,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/khkhhasan/OPENVPN-SALE-BOT-2/main/i
 
 ## فایل‌های این ریپو
 
-- [`mikrotik-install-ubuntu.rsc`](mikrotik-install-ubuntu.rsc) — اسکریپت اصلی برای ترمینال MikroTik (پکیج، device-mode، شبکه، NAT، ساخت و استارت کانتینر)
-- [`bootstrap.sh`](bootstrap.sh) — اسکریپت داخل Ubuntu (پیش‌نیازهای apt پنل + SSH با root + نصب پنل با supervisor + زنده نگه‌داشتن کانتینر)
+- [`mikrotik-install-ubuntu.rsc`](mikrotik-install-ubuntu.rsc) — اسکریپت اصلی برای ترمینال MikroTik (پکیج، device-mode، شبکه، NAT، ساخت و استارت کانتینر Ubuntu)
+- [`bootstrap.sh`](bootstrap.sh) — اسکریپت داخل Ubuntu (ابزارها و پیش‌نیازهای apt + SSH با root + زنده نگه‌داشتن کانتینر) — **بدون نصب ربات**
 
 </div>

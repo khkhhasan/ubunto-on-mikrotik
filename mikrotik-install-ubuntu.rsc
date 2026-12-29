@@ -1,6 +1,6 @@
 # =====================================================================
 #  Ubuntu روی MikroTik (CHR یا هر دستگاه RouterOS 7.21+ دارای Container)
-#  + نصب خودکار پیش‌نیازها و پنل ربات فروش OpenVPN داخل Ubuntu
+#  فقط Ubuntu بالا می‌آید (با پیش‌نیازها و SSH روت)؛ پنل ربات نصب نمی‌شود.
 #
 #  روش اجرا:
 #    1) همین فایل را دانلود کنید و متغیرهای بخش «تنظیمات» پایین را ویرایش کنید.
@@ -30,11 +30,6 @@
 #             (لاگ: دستور /log/print — دنبال UBUNTU-SSH بگردید، همان اول کار ذخیره‌اش کنید)
 #   یا یک رمز دلخواه خودتان بگذارید، مثلاً: "MyStrongPass123!"
 :local UbuntuRootPassword "AUTO"
-
-# اگر این دو مقدار را پر کنید، پنل ربات هم کامل و خودکار داخل Ubuntu نصب می‌شود.
-# اگر خالی بمانند، فقط Ubuntu + پیش‌نیازها + SSH آماده می‌شوند و پنل را بعداً با SSH نصب می‌کنید:
-:local TelegramBotToken ""
-:local SuperAdminId ""
 
 # ایمیج و شبکه داخلی کانتینر:
 :local UbuntuImage "ubuntu:24.04"
@@ -121,21 +116,15 @@
 
 :local RootPwEnv $UbuntuRootPassword
 :if ($RootPwEnv = "") do={ :set RootPwEnv "AUTO" }
-:local BotTokenEnv $TelegramBotToken
-:if ($BotTokenEnv = "") do={ :set BotTokenEnv "not-set" }
-:local BotAdminEnv $SuperAdminId
-:if ($BotAdminEnv = "") do={ :set BotAdminEnv "not-set" }
 :if ([:len [/container envs find list=ubuntu-panel-env]] = 0) do={
     /container envs add list=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value="$RootPwEnv"
-    /container envs add list=ubuntu-panel-env key=TELEGRAM_BOT_TOKEN value="$BotTokenEnv"
-    /container envs add list=ubuntu-panel-env key=SUPER_ADMIN_IDS value="$BotAdminEnv"
 }
 :if ([:len [/container mounts find list=ubuntu-bootstrap]] = 0) do={
     /container mounts add list=ubuntu-bootstrap src="$BootstrapDir" dst=/bootstrap mode=ro
 }
 
 :if ([:len [/container find name=ubuntu-panel]] = 0) do={
-    /container add name=ubuntu-panel remote-image=$UbuntuImage interface=veth-ubuntu root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment="Ubuntu for VPN bot panel"
+    /container add name=ubuntu-panel remote-image=$UbuntuImage interface=veth-ubuntu root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment="Ubuntu container"
     :local tries 0
     :local cstatus [/container print get [find name=ubuntu-panel] status]
     :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
@@ -151,7 +140,7 @@
 }
 
 # ---------- گام ۶) استارت کانتینر ----------
-:put "[6/6] Starting container (first boot installs apt prerequisites + SSH + optional bot panel)..."
+:put "[6/6] Starting container (first boot installs apt prerequisites + SSH; no bot panel)..."
 :local cstatus2 [/container print get [find name=ubuntu-panel] status]
 :if ([:len $cstatus2] < 7 || [:pick $cstatus2 0 7] != "running") do={
     /container start [find name=ubuntu-panel]
@@ -162,7 +151,7 @@
 :put "  (search for UBUNTU-BOOTSTRAP; for the AUTO root password search UBUNTU-SSH)"
 :put ("External SSH:  ssh -p " . $SshExternalPort . " root@<YOUR-ROUTER-PUBLIC-IP>")
 :put ("Management:    /container print   |   /container stop|start ubuntu-panel")
-:put "After SSH login, add your MikroTik server and card info from the bot admin panel."
+:put "Ubuntu only: the VPN bot panel is NOT installed automatically."
 :put "================================================================"
 
 }
