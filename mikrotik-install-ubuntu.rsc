@@ -198,7 +198,7 @@
 # ---------- گام ۴) شبکه veth + NAT (داخلی و دسترسی خارجی SSH) ----------
 :put "[4/6] Creating veth, gateway address and NAT rules..."
 :if ([:len [/interface veth find name=$VethName]] = 0) do={
-    /interface veth add name=$VethName address=$UbuntuAddrCidr gateway=$GatewayAddr comment="$InstanceComment"
+    /interface veth add name=$VethName address=$UbuntuAddrCidr gateway=$GatewayAddr
 }
 :if ([:len [/ip address find interface=$VethName]] = 0) do={
     /ip address add address=$GatewayAddrCidr interface=$VethName comment="$GwComment"
