@@ -70,16 +70,17 @@
 # ترتیب مراحل مهم است: تا وقتی container در device-mode خاموش است، نصب پکیج container هنگام بوت نادیده گرفته می‌شود؛ پس اول device-mode، بعد پکیج.
 # ---------- گام ۱) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
 :local ContainerMode [/system/device-mode/get container]
-:if ($ContainerMode != "yes") do={
-    /system/device-mode/update container=yes
-    :put "================================================================"
-    :put "PHYSICAL CONFIRMATION NEEDED (device-mode):"
-    :put "  Within 5 minutes press the RESET/MODE button, or power-cycle"
-    :put "  the device. On CHR: stop and start the virtual machine."
-    :put "  A regular /system/reboot CANCELS the request!"
+:if (($ContainerMode != "yes") and ($ContainerMode != true)) do={
+    :put "================================================================="
+    :put "READY? Open the hosting panel NOW (Hetzner: server page, Stop button ready)."
+    :put "The 5-minute countdown starts with the NEXT command below."
+    :put "Then: click Stop, wait until off, click Start - all within 5 minutes."
+    :put "A regular /system/reboot CANCELS it - panel stop/start ONLY!"
     :put "After the device comes back, run this script again:"
     :put "    /import file-name=install-ubuntu.rsc"
-    :put "================================================================"
+    :put "================================================================="
+    :local updMsg [/system/device-mode/update container=yes]
+    :if ([:len $updMsg] > 0) do={ :put $updMsg }
 } else={
 
 # ---------- گام ۲) پکیج container ----------
