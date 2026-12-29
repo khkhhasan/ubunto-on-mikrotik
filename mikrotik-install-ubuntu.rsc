@@ -69,15 +69,29 @@
 
 # ---------- گام ۱) پکیج container ----------
 :if ([:len [/system/package/find name="container" disabled=no]] = 0) do={
-    :put "[1/6] Container package NOT installed -> installing it now (needs internet)..."
-    # کل زنجیرهٔ check-for-updates + enable + apply-changes داخل Scheduler اجرا می‌شود، نه در نشست تعاملی:
-    # check-for-updates در ترمینال پیجر ([Q quit|D dump|C-z pause]) می‌آورد و apply-changes پرامپت y می‌دهد؛
-    # در Scheduler هر دو غیرتعاملی‌اند و خودکار رد می‌شوند — کاربر هیچ کلیدی نمی‌زند.
-    :put "    Scheduling check+enable+apply via scheduler (non-interactive: no y/N prompt, no pager pause)..."
-    # اجرای فوریِ قطعی: start-time=00:00:00 با interval=5s روی مرزهای ۵‌ثانیه‌ای ساعت صدا زده می‌شود و on-event اول کار خودش را حذف می‌کند (یک‌باره). interval=0s روی لحظهٔ دقیق قفل است و ممکن است رد شود یا به نیمه‌شب بعدی بیفتد.
+    :put "[1/6] Container package NOT installed -> downloading the matching container package directly from MikroTik..."
+    # روش نصب: فایل container هم‌نسخه و هم‌معماری مستقیم از سرور دانلود MikroTik گرفته و در ریشهٔ فایل‌سیستم ریخته می‌شود؛
+    # با یک reboot (از طریق Scheduler، غیرتعاملی) هنگام بوت نصب می‌شود. عمداً از check-for-updates/apply-changes استفاده نمی‌شود:
+    # check-for-updates در ترمینال پیجر دارد، داخل Scheduler روی 7.23 گیر می‌کند (تست میدانی: اجرا شد ولی جلو نرفت) و apply-changes پرامپت y می‌خواهد.
+    :local PkgVer [/system/package/get routeros version]
+    :local ArchName [/system/resource/get architecture-name]
+    :local ArchSuffix ""
+    :if ($ArchName = "arm64") do={ :set ArchSuffix "-arm64" }
+    :if ($ArchName = "arm") do={ :set ArchSuffix "-arm" }
+    :if ($ArchName = "mipsbe") do={ :set ArchSuffix "-mipsbe" }
+    :if ($ArchName = "mmips") do={ :set ArchSuffix "-mmips" }
+    :if ($ArchName = "smips") do={ :set ArchSuffix "-smips" }
+    :if ($ArchName = "ppc") do={ :set ArchSuffix "-ppc" }
+    :if ($ArchName = "tile") do={ :set ArchSuffix "-tile" }
+    :local PkgFile ("container-" . $PkgVer . $ArchSuffix . ".npk")
+    :local PkgUrl ("https://download.mikrotik.com/routeros/" . $PkgVer . "/" . $PkgFile)
+    :put ("    downloading " . $PkgUrl . " ...")
+    :do { /tool fetch url=$PkgUrl dst-path=$PkgFile check-certificate=no } on-error={ :error ("package download failed (" . $PkgUrl . "): " . $error . " ; check internet/DNS, or install the container .npk manually (see README), then re-run this script.") }
+    :put ("    downloaded " . $PkgFile . "; scheduling reboot via scheduler...")
+    # اجرای فوریِ قطعی: start-time=00:00:00 با interval=5s روی مرزهای ۵‌ثانیه‌ای ساعت صدا زده می‌شود و on-event اول کار خودش را حذف می‌کند (یک‌باره).
     :do { /system scheduler remove [find name="ubunto-apply-pkg"] } on-error={}
-    :do { /system scheduler add name="ubunto-apply-pkg" start-time=00:00:00 interval=5s on-event="/system scheduler remove [find name=\"ubunto-apply-pkg\"]; :log info \"ubunto-pkg: checking updates\"; /system/package/update/check-for-updates; :log info \"ubunto-pkg: enabling container\"; /system/package/enable container; :log info \"ubunto-pkg: applying changes and rebooting\"; /system/package/apply-changes" } on-error={ :error ("failed to schedule package install: " . $error . " ; install the container .npk manually (see README), then re-run this script.") }
-    :put "[1/6] Router will download the container package and reboot automatically. After reboot, re-run: /import file-name=install-ubuntu.rsc"
+    :do { /system scheduler add name="ubunto-apply-pkg" start-time=00:00:00 interval=5s on-event="/system scheduler remove [find name=\"ubunto-apply-pkg\"]; :log info \"ubunto-pkg: rebooting to install container package\"; /system reboot" } on-error={ :error ("failed to schedule reboot: " . $error . " ; install the container .npk manually (see README), then re-run this script.") }
+    :put "[1/6] Router will reboot now and install the container package during boot. After reboot, re-run: /import file-name=install-ubuntu.rsc"
 } else={
 
 # ---------- گام ۲) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
