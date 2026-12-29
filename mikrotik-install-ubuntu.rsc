@@ -238,11 +238,11 @@
 }
 :do { /ip firewall nat set [find comment="$SshComment"] in-interface=$WanInterface dst-port=$SshExternalPort to-addresses=$UbuntuAddr } on-error={}
 :if ([:len [/ip firewall filter find comment="$FwdComment"]] = 0) do={
-    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment="$FwdComment"
+    :do { /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment="$FwdComment" } on-error={ /ip firewall filter add chain=forward action=accept protocol=tcp dst-address=$UbuntuAddr dst-port=22 comment="$FwdComment" }
 }
 :do { /ip firewall filter set [find comment="$FwdComment"] dst-address=$UbuntuAddr } on-error={}
 :if ([:len [/ip firewall filter find comment="$FwdBackComment"]] = 0) do={
-    /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment="$FwdBackComment"
+    :do { /ip firewall filter add place-before=0 chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment="$FwdBackComment" } on-error={ /ip firewall filter add chain=forward action=accept protocol=tcp src-address=$UbuntuAddr src-port=22 connection-state=established,related comment="$FwdBackComment" }
 }
 :do { /ip firewall filter set [find comment="$FwdBackComment"] src-address=$UbuntuAddr } on-error={}
 
@@ -271,21 +271,22 @@
 :do { :local probe2 [:parse "/container/mounts/add list=ubuntu-bootstrap src=probe dst=/bootstrap mode=ro"] } on-error={ :set MountsParam "name" }
 :put ("    container syntax probe: envs=" . $EnvsParam . " mounts=" . $MountsParam)
 
+:local envAddCmd ("/container/envs/add " . $EnvsParam . "=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
+:do { [:parse $envAddCmd] } on-error={}
+:local envSetCmd ("/container/envs/set [find " . $EnvsParam . "=ubuntu-panel-env] key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
+:do { [:parse $envSetCmd] } on-error={}
 :local envFindCmd ("/container/envs/find " . $EnvsParam . "=ubuntu-panel-env")
-:if ([:len [:parse $envFindCmd]] = 0) do={
-    :local envAddCmd ("/container/envs/add " . $EnvsParam . "=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
-    :do { [:parse $envAddCmd] } on-error={ :error "failed to add envs entry; check /log and your RouterOS version syntax" }
-}
+:if ([:len [:parse $envFindCmd]] = 0) do={ :error "envs entry ubuntu-panel-env could not be created; check /container envs print and your RouterOS version syntax" }
+:put "    container envs entry ubuntu-panel-env ready"
 
+:local mountAddCmd ("/container/mounts/add " . $MountsParam . "=ubuntu-bootstrap src=$UhttpBootstrapSrc dst=/bootstrap mode=ro")
+:do { [:parse $mountAddCmd] } on-error={}
+# اصلاح src/dst/mode ورودی موجود (ممکن است از اجرای قبلی با مسیر نسبی مانده باشد و داخل کانتینر resolve نشود):
+:local mountSetCmd ("/container/mounts/set [find " . $MountsParam . "=ubuntu-bootstrap] src=" . $UhttpBootstrapSrc . " dst=/bootstrap mode=ro")
+:do { [:parse $mountSetCmd] } on-error={}
 :local mountFindCmd ("/container/mounts/find " . $MountsParam . "=ubuntu-bootstrap")
-:if ([:len [:parse $mountFindCmd]] = 0) do={
-    :local mountAddCmd ("/container/mounts/add " . $MountsParam . "=ubuntu-bootstrap src=$UhttpBootstrapSrc dst=/bootstrap mode=ro")
-    :do { [:parse $mountAddCmd] } on-error={ :error "failed to add mounts entry; check /log and your RouterOS version syntax" }
-}
-
-    # اصلاح src مونت موجود (ممکن است از اجرای قبلی با مسیر نسبی مانده باشد و داخل کانتینر resolve نشود):
-    :local mountSetCmd ("/container/mounts/set [find " . $MountsParam . "=ubuntu-bootstrap] src=" . $UhttpBootstrapSrc . " dst=/bootstrap mode=ro")
-    :do { [:parse $mountSetCmd] } on-error={}
+:if ([:len [:parse $mountFindCmd]] = 0) do={ :error "mounts entry ubuntu-bootstrap could not be created; check /container mounts print and your RouterOS version syntax" }
+:put "    container mounts entry ubuntu-bootstrap ready"
 :local ContEnvParam "envlists"
 :do { :local probe3 [:parse "/container/add envlists=ubuntu-panel-env"] } on-error={ :set ContEnvParam "envlist" }
 :local ContMountParam "mountlists"

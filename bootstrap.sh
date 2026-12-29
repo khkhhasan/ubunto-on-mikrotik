@@ -21,6 +21,9 @@
 # =====================================================================
 export DEBIAN_FRONTEND=noninteractive
 export PYTHONUNBUFFERED=1
+# در کانتینر MikroTik ممکن است umask به ارث رسیده 000 باشد و دایرکتوری‌ها 777 ساخته شوند
+# (علت میدانی: sshd با خطای "/run/sshd must be owned by root and not group or world-writable" بالا نمی‌آمد)
+umask 022
 
 log() { echo "UBUNTU-BOOTSTRAP: $*"; }
 
@@ -107,6 +110,8 @@ fi
 
 # ---------- ۴) SSH با root ----------
 mkdir -p /run/sshd
+chmod 755 /run/sshd 2>/dev/null || true
+chown root:root /run/sshd 2>/dev/null || true
 ssh-keygen -A >/dev/null 2>&1 || true
 # drop-in مخصوص سرور (قبل از تنظیمات اصلی خوانده می‌شود و ورود root با رمز را باز می‌کند)
 if [ -d /etc/ssh/sshd_config.d ]; then
@@ -150,6 +155,7 @@ fi
 # استارت سرویس‌های سروری بدون systemd: sshd و cron
 mkdir -p /run/sshd
 chmod 755 /run/sshd 2>/dev/null || true
+chown root:root /run/sshd 2>/dev/null || true
 if [ ! -x /usr/sbin/sshd ]; then
     log "sshd binary missing -> installing openssh-server..."
     apt-get install -y -qq --no-install-recommends openssh-server >>/tmp/bootstrap-apt.log 2>&1 || log "WARNING: openssh-server install failed; see /tmp/bootstrap-apt.log"
