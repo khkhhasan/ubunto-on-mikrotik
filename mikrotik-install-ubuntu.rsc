@@ -8,13 +8,17 @@
 #         /import file-name=mikrotik-install-ubuntu.rsc
 #       (یا کل محتوای فایل را در ترمینال paste کنید.)
 #
-#  اجرا ممکن است یک‌تکه‌ای نباشد و نرمال است:
-#    - اگر پکیج container نصب نباشد، اسکریپت خودش نصبش می‌کند و روتر reboot
-#      می‌شود؛ بعد از بالا آمدن، همین اسکریپت را دوباره import کنید.
-#    - اگر Container در device-mode خاموش باشد، اسکریپت پیام می‌دهد؛ باید
-#      ظرف ۵ دقیقه دکمه Reset را فشار دهید یا برق را قطع/وصل کنید (روی CHR:
-#      ماشین مجازی را stop/start کنید؛ reboot معمولی درخواست را لغو می‌کند)
-#      و بعد از بالا آمدن، اسکریپت را دوباره import کنید.
+#  پیش‌نیاز (فقط یک‌بار و دستی انجام دهید؛ اسکریپت فقط بررسی می‌کند و اگر
+#  آماده نباشد با چاپ راهنما در همان اول متوقف می‌شود):
+#    1) پکیج Container نصب باشد: WinBox -> System -> Packages ، گزینهٔ
+#       container را Enable و Apply Changes کنید (روتر reboot می‌شود).
+#    2) در device-mode گزینهٔ container روشن باشد:
+#         /system device-mode update container=yes
+#       و ظرف ۵ دقیقه برق دستگاه قطع/وصل شود (روی CHR: در پنل هتزنر ماشین
+#       مجازی را stop/start کنید؛ reboot معمولی درخواست را لغو می‌کند).
+#  وقتی هر دو آماده بودند، همین اسکریپت را یک‌بار import کنید؛ بقیه مراحل
+#  (بررسی کانتینرها، نصب اوبونتو جدید، دسترسی از بیرون، ورود با روت) در یک
+#  اجرا و به‌صورت خودکار انجام می‌شود.
 #
 #  قبل از هر نصب، بررسی اولیه (preflight) انجام می‌شود:
 #    - کانتینرها و vethهای موجود چاپ می‌شوند؛ هر اجرا یک Ubuntu شماره‌دارِ
@@ -67,57 +71,28 @@
 :do { /ip dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes } on-error={ :put "    /ip dns set failed (already set ?)" }
 :do { /system ntp client set enabled=yes servers=pool.ntp.org,1.pool.ntp.org } on-error={ :put "    NTP client set failed (optional)." }
 
-# ترتیب مراحل مهم است: تا وقتی container در device-mode خاموش است، نصب پکیج container هنگام بوت نادیده گرفته می‌شود؛ پس اول device-mode، بعد پکیج.
-# ---------- گام ۱) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
-:local ContainerMode [/system/device-mode/get container]
-:if (($ContainerMode != "yes") and ($ContainerMode != true)) do={
-    # رزوم خودکار: بعد از تأیید فیزیکی و هر reboot بعدی، اسکریپت هنگام بوت خودش دوباره import می‌شود تا کاربر مجبور نباشد بعد از هر ریبوت دستی import کند.
-    # فقط وقتی device-mode قبلاً تأیید شده باشد import می‌کند (تا تلاش اضافه نسوزاند) و در leg نهایی خودش را حذف می‌کند.
-    :do { /system script remove ubunto-resume-run } on-error={}
-    :do { /system script add name=ubunto-resume-run source=":local dm [/system/device-mode/get container]; :if ((($dm = \"yes\") or ($dm = true))) do={ :delay 45s; :if ([:len [/system/package/find name=\"container\" disabled=no]] = 0) do={ /import file-name=install-ubuntu.rsc } else={ /system scheduler remove [find name=\"ubunto-resume\"]; /import file-name=install-ubuntu.rsc } }" } on-error={ :put "    WARNING: could not create auto-resume script; re-run /import manually after each reboot." }
-    :do { /system scheduler remove [find name="ubunto-resume"] } on-error={}
-    :do { /system scheduler add name=ubunto-resume start-time=startup interval=0s on-event="/system script run ubunto-resume-run" } on-error={ :put "    WARNING: could not create auto-resume scheduler; re-run /import manually after each reboot." }
+# ---------- پیش‌نیاز دستی ۱) پکیج container ----------
+:if ([:len [/system/package/find name="container" disabled=no]] = 0) do={
     :put "================================================================="
-    :put "READY? Open the hosting panel NOW (Hetzner: server page, Stop button ready)."
-    :put "The 5-minute countdown starts with the NEXT command below."
-    :put "Then: click Stop, wait until off, click Start - all within 5 minutes."
-    :put "A regular /system/reboot CANCELS it - panel stop/start ONLY!"
-    :put "After the device comes back the script CONTINUES AUTOMATICALLY (auto-resume on boot)."
-    :put "No more commands needed - just watch: /log print follow"
+    :put "PREREQUISITE NOT DONE: container package is not installed yet."
+    :put "Install it MANUALLY once, then run this script again:"
+    :put "  WinBox: System -> Packages -> Check for Updates -> select container"
+    :put "          -> Enable -> Apply Changes -> Yes (router reboots and installs it)"
+    :put "  Terminal: /system package enable container  then  /system package apply-changes  (confirm y)"
     :put "================================================================="
-    :local updMsg [/system/device-mode/update container=yes]
-    :if ([:len $updMsg] > 0) do={ :put $updMsg }
 } else={
 
-# ---------- گام ۲) پکیج container ----------
-:if ([:len [/system/package/find name="container" disabled=no]] = 0) do={
-    :put "[2/6] Container package NOT installed -> downloading the matching container package directly from MikroTik..."
-    # روش نصب: فایل container هم‌نسخه و هم‌معماری مستقیم از سرور دانلود MikroTik گرفته و در ریشهٔ فایل‌سیستم ریخته می‌شود؛
-    # با یک reboot (از طریق Scheduler، غیرتعاملی) هنگام بوت نصب می‌شود. عمداً از check-for-updates/apply-changes استفاده نمی‌شود:
-    # check-for-updates در ترمینال پیجر دارد، داخل Scheduler روی 7.23 گیر می‌کند (تست میدانی: اجرا شد ولی جلو نرفت) و apply-changes پرامپت y می‌خواهد.
-    :local PkgVer [/system/package/get routeros version]
-    :local ArchName [/system/resource/get architecture-name]
-    :local ArchSuffix ""
-    :if ($ArchName = "arm64") do={ :set ArchSuffix "-arm64" }
-    :if ($ArchName = "arm") do={ :set ArchSuffix "-arm" }
-    :if ($ArchName = "mipsbe") do={ :set ArchSuffix "-mipsbe" }
-    :if ($ArchName = "mmips") do={ :set ArchSuffix "-mmips" }
-    :if ($ArchName = "smips") do={ :set ArchSuffix "-smips" }
-    :if ($ArchName = "ppc") do={ :set ArchSuffix "-ppc" }
-    :if ($ArchName = "tile") do={ :set ArchSuffix "-tile" }
-    :local PkgFile ("container-" . $PkgVer . $ArchSuffix . ".npk")
-    :local PkgUrl ("https://download.mikrotik.com/routeros/" . $PkgVer . "/" . $PkgFile)
-    :if ([:len [/file/find name=$PkgFile]] > 0) do={
-        :put ("    " . $PkgFile . " already on the router; reusing it.")
-    } else={
-        :put ("    downloading " . $PkgUrl . " ...")
-        :do { /tool fetch url=$PkgUrl dst-path=$PkgFile check-certificate=no } on-error={ :error ("package download failed (" . $PkgUrl . "): " . $error . " ; check internet/DNS, or install the container .npk manually (see README), then re-run this script.") }
-        :put ("    downloaded " . $PkgFile . "; scheduling reboot via scheduler...")
-    }
-    # اجرای فوریِ قطعی: start-time=00:00:00 با interval=5s روی مرزهای ۵‌ثانیه‌ای ساعت صدا زده می‌شود و on-event اول کار خودش را حذف می‌کند (یک‌باره).
-    :do { /system scheduler remove [find name="ubunto-apply-pkg"] } on-error={}
-    :do { /system scheduler add name="ubunto-apply-pkg" start-time=00:00:00 interval=5s on-event="/system scheduler remove [find name=\"ubunto-apply-pkg\"]; :log info \"ubunto-pkg: rebooting to install container package\"; /system reboot" } on-error={ :error ("failed to schedule reboot: " . $error . " ; install the container .npk manually (see README), then re-run this script.") }
-    :put "[2/6] Router will reboot now and install the container package during boot. After reboot, re-run: /import file-name=install-ubuntu.rsc"
+# ---------- پیش‌نیاز دستی ۲) device-mode: container=yes ----------
+:local ContainerMode [/system/device-mode/get container]
+:if (($ContainerMode != "yes") and ($ContainerMode != true)) do={
+    :put "================================================================="
+    :put "PREREQUISITE NOT DONE: containers are not allowed yet (device-mode)."
+    :put "Allow them MANUALLY once, then run this script again:"
+    :put "  1) terminal:  /system device-mode update container=yes"
+    :put "  2) within 5 minutes power-cycle the device (Hetzner CHR: stop/start the VM"
+    :put "     in the panel). A normal /system reboot CANCELS the request!"
+    :put "  3) after boot verify:  /system device-mode print  (container: yes)"
+    :put "================================================================="
 } else={
 
 # ---------- گام ۰) بررسی اولیه: کانتینر/veth موجود + انتخاب ساب‌نت خالی (ضد تداخل IP) ----------
@@ -219,14 +194,14 @@
 # ---------- گام ۳) DNS و NTP و دانلود اسکریپت bootstrap داخل Ubuntu ----------
 :do { /ip dns set servers=1.1.1.1,8.8.8.8 allow-remote-requests=yes } on-error={ :put "    /ip dns set failed (already set ?)" }
 :do { /system ntp client set enabled=yes servers=pool.ntp.org,1.pool.ntp.org } on-error={ :put "    NTP client set failed (optional)." }
-:put "[3/6] Downloading Ubuntu bootstrap script..."
+:put "[1/4] Downloading Ubuntu bootstrap script..."
 :local BootstrapPath ($BootstrapDir . "/bootstrap.sh")
 :do {
     /tool fetch url="https://raw.githubusercontent.com/khkhhasan/ubunto-on-mikrotik/main/bootstrap.sh" dst-path=$BootstrapPath check-certificate=no
 } on-error={ :error "Failed to download bootstrap.sh - check internet/DNS on the router and try again." }
 
 # ---------- گام ۴) شبکه veth + NAT (داخلی و دسترسی خارجی SSH) ----------
-:put "[4/6] Creating veth, gateway address and NAT rules..."
+:put "[2/4] Creating veth, gateway address and NAT rules..."
 :if ([:len [/interface veth find name=$VethName]] = 0) do={
     /interface veth add name=$VethName address=$UbuntuAddrCidr gateway=$GatewayAddr
 }
@@ -261,7 +236,7 @@
 }
 
 # ---------- گام ۵) ساخت کانتینر Ubuntu ----------
-:put "[5/6] Preparing container definition (image pull may take several minutes)..."
+:put "[3/4] Preparing container definition (image pull may take several minutes)..."
 :do { /container config set registry-url=https://registry-1.docker.io tmpdir=$TmpDir } on-error={ :put "    /container config set failed (check tmpdir path)." }
 
 # سینتکس envs/mounts در نسخه‌های مختلف RouterOS 7 فرق دارد:
@@ -324,7 +299,7 @@
 }
 
 # ---------- گام ۶) استارت کانتینر ----------
-:put "[6/6] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
+:put "[4/4] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
 :local cstatus2 ""
 :local cfind2 [/container find name=$ContainerName]
 :if ([:len $cfind2] > 0) do={ :set cstatus2 [/container get [:pick $cfind2 0] status] }
