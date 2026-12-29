@@ -289,21 +289,44 @@
     :local contCmd ("/container/add name=" . $UhttpContainerName . " remote-image=" . $UhttpImage . " interface=" . $UhttpVethName . " root-dir=\"$UhttpRootDir\" " . $ContEnvParam . "=ubuntu-panel-env " . $ContMountParam . "=ubuntu-bootstrap logging=yes start-on-boot=yes cmd=\"/bin/bash /bootstrap/bootstrap.sh\" comment=\"$UhttpInstanceComment\"")
     :do { [:parse $contCmd] } on-error={ :error "failed to add container; check /log print for details" }
     :local tries 0
-    :local cstatus ""
+    # نکته نسخه‌ها: از RouterOS 7.20 پراپرتی status حذف شده و get ... status خطای value-name می‌دهد؛
+    # پس کل رکورد کانتینر خوانده می‌شود و وضعیت از فلگ‌ها ساخته می‌شود (در نسخه‌های قدیمی رشتهٔ status هست).
+    :local cstate ""
     :local cfind [/container find name=$ContainerName]
     :local cid ""
     :foreach cx in=$cfind do={ :if ($cid = "") do={ :set cid $cx } }
-    :if ($cid != "") do={ :set cstatus [/container get $cid status] }
-    :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
+    :if ($cid != "") do={
+        :local cinfo [/container get $cid]
+        :if (([:typeof ($cinfo->"status")] = "str") and ([:len ($cinfo->"status")] > 0)) do={
+            :set cstate ($cinfo->"status")
+        } else={
+            :if (($cinfo->"stopped") = true) do={ :set cstate "stopped" }
+            :if (($cinfo->"running") = true) do={ :set cstate "running" }
+            :if (($cinfo->"extracting") = true) do={ :set cstate "extracting" }
+            :if (($cinfo->"error") = true) do={ :set cstate "error" }
+        }
+    }
+    :while (($tries < 180) and ($cstate = "extracting")) do={
         :set tries ($tries + 1)
         :delay 10s
         :set cfind [/container find name=$ContainerName]
         :set cid ""
         :foreach cx in=$cfind do={ :if ($cid = "") do={ :set cid $cx } }
-        :if ($cid != "") do={ :set cstatus [/container get $cid status] }
+        :if ($cid != "") do={
+            :local cinfo [/container get $cid]
+            :if (([:typeof ($cinfo->"status")] = "str") and ([:len ($cinfo->"status")] > 0)) do={
+                :set cstate ($cinfo->"status")
+            } else={
+                :set cstate ""
+                :if (($cinfo->"stopped") = true) do={ :set cstate "stopped" }
+                :if (($cinfo->"running") = true) do={ :set cstate "running" }
+                :if (($cinfo->"extracting") = true) do={ :set cstate "extracting" }
+                :if (($cinfo->"error") = true) do={ :set cstate "error" }
+            }
+        }
         :if (($tries % 6) = 0) do={ :put ("    extracting image... (" . $tries . " x 10s)") }
     }
-    :put ("    image status: " . $cstatus)
+    :put ("    image state: " . $cstate)
 } else={
     :put ("    container " . $ContainerName . " already exists; reusing it.")
     /container set $ContainerName start-on-boot=yes logging=yes
@@ -311,18 +334,25 @@
 
 # ---------- گام ۶) استارت کانتینر ----------
 :put "[4/4] Starting container (first boot: VPS tools + bot prerequisites + SSH; Ubuntu only, no bot panel)..."
-:local cstatus2 ""
-:local cfind2 [/container find name=$ContainerName]
-:local cid2 ""
-:foreach cx2 in=$cfind2 do={ :if ($cid2 = "") do={ :set cid2 $cx2 } }
-:if ($cid2 != "") do={ :set cstatus2 [/container get $cid2 status] }
-:local IsRunning 0
-:if ([:len $cstatus2] >= 7) do={
-    :if ([:pick $cstatus2 0 7] = "running") do={ :set IsRunning 1 }
-}
-:if ($IsRunning = 0) do={
-    /container start $ContainerName
-}
+    :local cstate2 ""
+    :local cfind2 [/container find name=$ContainerName]
+    :local cid2 ""
+    :foreach cx2 in=$cfind2 do={ :if ($cid2 = "") do={ :set cid2 $cx2 } }
+    :if ($cid2 != "") do={
+        :local cinfo2 [/container get $cid2]
+        :if (([:typeof ($cinfo2->"status")] = "str") and ([:len ($cinfo2->"status")] > 0)) do={
+            :set cstate2 ($cinfo2->"status")
+        } else={
+            :if (($cinfo2->"stopped") = true) do={ :set cstate2 "stopped" }
+            :if (($cinfo2->"running") = true) do={ :set cstate2 "running" }
+            :if (($cinfo2->"extracting") = true) do={ :set cstate2 "extracting" }
+            :if (($cinfo2->"error") = true) do={ :set cstate2 "error" }
+        }
+    }
+    :if ($cstate2 = "error") do={ :error "container image download/extract FAILED - check /log print (search 'container'), eliminate the cause, remove this container, then re-run this script." }
+    :if ($cstate2 != "running") do={
+        /container start $ContainerName
+    }
 :put "================================================================"
 :put "DONE. Container is starting; watch its bootstrap log:"
 :put "    /log print follow"
