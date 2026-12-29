@@ -72,8 +72,9 @@
     :put "[1/6] Container package NOT installed -> installing it now (needs internet)..."
     :do { /system/package/update/check-for-updates } on-error={ :put "    check-for-updates failed; if enable also fails, install the container .npk manually (see README)." }
     :do { /system/package/enable container } on-error={ :put "    enable failed; install the container .npk manually (see README), then re-run this script." }
-    :do { /system/package/apply-changes } on-error={ :put "    apply-changes failed; reboot the router manually, then re-run this script." }
-    :put "[1/6] If the router did not reboot automatically, reboot it now and re-run this script."
+    :put "    >>> If asked 'Apply scheduled changes and reboot device?' type y and press Enter."
+    :do { /system/package/apply-changes } on-error={ :put "    apply-changes did not reboot (prompt cancelled?). Run manually in terminal: /system package enable container  then  /system package apply-changes  and press y at the prompt. Then re-run this script." }
+    :put "[1/6] If the router did not reboot automatically, run the two manual commands above (press y at the prompt), then re-run this script."
 } else={
 
 # ---------- گام ۲) device-mode: فعال‌سازی Container (نیازمند تأیید فیزیکی) ----------
