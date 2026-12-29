@@ -1,5 +1,5 @@
 # =====================================================================
-#  Ubuntu روی MikroTik (CHR یا هر دستگاه RouterOS 7.21+ دارای Container)
+#  Ubuntu روی MikroTik (CHR یا هر دستگاه RouterOS 7 دارای Container؛ سینتکس env/mount خودکار تشخیص داده می‌شود)
 #  فقط Ubuntu بالا می‌آید (با پیش‌نیازها و SSH روت)؛ پنل ربات نصب نمی‌شود.
 #
 #  روش اجرا:
@@ -234,17 +234,48 @@
 :put "[5/6] Preparing container definition (image pull may take several minutes)..."
 :do { /container config set registry-url=https://registry-1.docker.io tmpdir=$TmpDir } on-error={ :put "    /container config set failed (check tmpdir path)." }
 
+# سینتکس envs/mounts در نسخه‌های مختلف RouterOS 7 فرق دارد:
+#   /container/envs و mounts: در قدیمی‌ها name=، از 7.20 به بعد list=
+#   /container/add: قدیمی‌ها envlist= و mounts=، جدیدها envlists= و mountlists=
+# پس اول با :parse (فقط تست سینتکس، بدون اجرا) نسخهٔ خود روتر را تشخیص می‌دهیم
+# و بعد دستورهای واقعی را با همان سینتکس می‌سازیم و اجرا می‌کنیم (:parse روی متن دستور):
 :local RootPwEnv $UbuntuRootPassword
 :if ($RootPwEnv = "") do={ :set RootPwEnv "AUTO" }
-:if ([:len [/container envs find list=ubuntu-panel-env]] = 0) do={
-    /container envs add list=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value="$RootPwEnv"
-}
-:if ([:len [/container mounts find list=ubuntu-bootstrap]] = 0) do={
-    /container mounts add list=ubuntu-bootstrap src="$BootstrapDir" dst=/bootstrap mode=ro
+:global UhttpRootPw $RootPwEnv
+:global UhttpBootstrapSrc $BootstrapDir
+:global UhttpRootDir $RootDir
+:global UhttpImage $UbuntuImage
+:global UhttpContainerName $ContainerName
+:global UhttpVethName $VethName
+:global UhttpInstanceComment $InstanceComment
+
+:local EnvsParam "list"
+:do { :local probe1 [:parse "/container/envs/add list=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value=probe"] } on-error={ :set EnvsParam "name" }
+:local MountsParam "list"
+:do { :local probe2 [:parse "/container/mounts/add list=ubuntu-bootstrap src=probe dst=/bootstrap mode=ro"] } on-error={ :set MountsParam "name" }
+:put ("    container syntax probe: envs=" . $EnvsParam . " mounts=" . $MountsParam)
+
+:local envFindCmd ("/container/envs/find " . $EnvsParam . "=ubuntu-panel-env")
+:if ([:len [:parse $envFindCmd]] = 0) do={
+    :local envAddCmd ("/container/envs/add " . $EnvsParam . "=ubuntu-panel-env key=UBUNTU_ROOT_PASSWORD value=\"$UhttpRootPw\"")
+    :do { [:parse $envAddCmd] } on-error={ :error "failed to add envs entry; check /log and your RouterOS version syntax" }
 }
 
+:local mountFindCmd ("/container/mounts/find " . $MountsParam . "=ubuntu-bootstrap")
+:if ([:len [:parse $mountFindCmd]] = 0) do={
+    :local mountAddCmd ("/container/mounts/add " . $MountsParam . "=ubuntu-bootstrap src=$UhttpBootstrapSrc dst=/bootstrap mode=ro")
+    :do { [:parse $mountAddCmd] } on-error={ :error "failed to add mounts entry; check /log and your RouterOS version syntax" }
+}
+
+:local ContEnvParam "envlists"
+:do { :local probe3 [:parse "/container/add envlists=ubuntu-panel-env"] } on-error={ :set ContEnvParam "envlist" }
+:local ContMountParam "mountlists"
+:do { :local probe4 [:parse "/container/add mountlists=ubuntu-bootstrap"] } on-error={ :set ContMountParam "mounts" }
+:put ("    container add params: " . $ContEnvParam . "=... " . $ContMountParam . "=...")
+
 :if ([:len [/container find name=$ContainerName]] = 0) do={
-    /container add name=$ContainerName remote-image=$UbuntuImage interface=$VethName root-dir="$RootDir" envlists=ubuntu-panel-env mountlists=ubuntu-bootstrap logging=yes start-on-boot=yes cmd="/bin/bash /bootstrap/bootstrap.sh" comment="$InstanceComment"
+    :local contCmd ("/container/add name=" . $UhttpContainerName . " remote-image=" . $UhttpImage . " interface=" . $UhttpVethName . " root-dir=\"$UhttpRootDir\" " . $ContEnvParam . "=ubuntu-panel-env " . $ContMountParam . "=ubuntu-bootstrap logging=yes start-on-boot=yes cmd=\"/bin/bash /bootstrap/bootstrap.sh\" comment=\"$UhttpInstanceComment\"")
+    :do { [:parse $contCmd] } on-error={ :error "failed to add container; check /log print for details" }
     :local tries 0
     :local cstatus [/container print get [find name=$ContainerName] status]
     :while (($tries < 180) and ([:len $cstatus] > 9) and ([:pick $cstatus 0 10] = "extracting")) do={
