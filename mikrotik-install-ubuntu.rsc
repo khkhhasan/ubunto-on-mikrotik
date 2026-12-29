@@ -52,7 +52,7 @@
 
 :local UbuntuAddr ($ContainerSubnet . ".2")
 :local GatewayAddr ($ContainerSubnet . ".1")
-:local DiskPrefix ""
+:local DiskPrefix "/"
 :if ($DiskName != "") do={ :set DiskPrefix ($DiskName . "/") }
 :local RootDir ($DiskPrefix . "ubuntu-panel")
 :local TmpDir ($DiskPrefix . "ubuntu-pull-tmp")
@@ -184,10 +184,10 @@
         :if ($DiskFound = 0) do={ :put ("    WARNING: disk '" . $DiskName . "' not found in /disk/print; falling back to router root filesystem. Check /disk/print and DiskName in the script if you meant an external disk.") }
         :if ($DiskFound = -1) do={ :put "    WARNING: /disk check failed; falling back to router root filesystem." }
         :set DiskName ""
-        :set DiskPrefix ""
-        :set RootDir "ubuntu-panel"
-        :set TmpDir "ubuntu-pull-tmp"
-        :set BootstrapDir "ubuntu-bootstrap"
+        :set DiskPrefix "/"
+        :set RootDir "/ubuntu-panel"
+        :set TmpDir "/ubuntu-pull-tmp"
+        :set BootstrapDir "/ubuntu-bootstrap"
     } else={
         :put ("    disk '" . $DiskName . "' found")
     }
@@ -279,6 +279,9 @@
     :do { [:parse $mountAddCmd] } on-error={ :error "failed to add mounts entry; check /log and your RouterOS version syntax" }
 }
 
+    # اصلاح src مونت موجود (ممکن است از اجرای قبلی با مسیر نسبی مانده باشد و داخل کانتینر resolve نشود):
+    :local mountSetCmd ("/container/mounts/set [find " . $MountsParam . "=ubuntu-bootstrap] src=" . $UhttpBootstrapSrc . " dst=/bootstrap mode=ro")
+    :do { [:parse $mountSetCmd] } on-error={}
 :local ContEnvParam "envlists"
 :do { :local probe3 [:parse "/container/add envlists=ubuntu-panel-env"] } on-error={ :set ContEnvParam "envlist" }
 :local ContMountParam "mountlists"
