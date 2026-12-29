@@ -127,11 +127,24 @@
 :while (($ChosenSubnet = "") and ($TryOctet <= 80)) do={
     :local Cand ("172." . $TryOctet . ".0")
     :local Busy 0
-    :local Pat ("^" . $Cand . ".")
-    :if ([:len [/ip address find address~$Pat]] > 0) do={ :set Busy 1 }
-    :if ([:len [/interface veth find address~$Pat]] > 0) do={ :set Busy 1 }
-    :if ([:len [/ip pool find ranges~$Pat]] > 0) do={ :set Busy 1 }
-    :if ([:len [/ip route find dst-address~$Pat]] > 0) do={ :set Busy 1 }
+    :local CandPrefix ($Cand . ".")
+    :local CandPrefixLen [:len $CandPrefix]
+    :foreach aId in=[/ip address find] do={
+        :local aVal [/ip address get $aId address]
+        :if ([:pick $aVal 0 $CandPrefixLen] = $CandPrefix) do={ :set Busy 1 }
+    }
+    :foreach vId in=[/interface veth find] do={
+        :local vVal [/interface veth get $vId address]
+        :if ([:pick $vVal 0 $CandPrefixLen] = $CandPrefix) do={ :set Busy 1 }
+    }
+    :foreach pId in=[/ip pool find] do={
+        :local pVal [/ip pool get $pId ranges]
+        :if ([:pick $pVal 0 $CandPrefixLen] = $CandPrefix) do={ :set Busy 1 }
+    }
+    :foreach rId in=[/ip route find] do={
+        :local rVal [/ip route get $rId dst-address]
+        :if ([:pick $rVal 0 $CandPrefixLen] = $CandPrefix) do={ :set Busy 1 }
+    }
     :if ($Busy = 0) do={
         :set ChosenSubnet $Cand
     } else={
